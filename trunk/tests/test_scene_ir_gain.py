@@ -88,7 +88,7 @@ int main() {
     for (int rate : {44100, 48000, 96000}) {
         for (int count : {1, 32, 64, 256}) {
             SceneConvolverMonoPost scene;
-            scene.register_par(ParamReg{nullptr, reg_float});
+            scene.register_par(ParamReg{nullptr, reg_float}, "jconv_mono");
             float* level = controls.at("jconv_mono.gain");
             float* mix = controls.at("jconv_mono.wet_dry");
             jconv_post_mono::Dsp old;
