@@ -268,6 +268,22 @@ int Convproc::reset (void)
 }
 
 
+// Called only after the owner unpublishes the engine and crosses its audio
+// callback barrier. Drain dispatched partitions before clearing their buffers.
+int Convproc::reset_running_history (void)
+{
+    if (_state != ST_PROC) return Converror::BAD_STATE;
+    for (unsigned int i = 0; i < _nlevels; ++i) {
+        Convlevel *level = _convlev[i];
+        while (level->_wait > 0) {
+            if (level->_done.wait() == 0) --level->_wait;
+        }
+    }
+    _latecnt = _skipcnt = _inpoffs = _outoffs = 0;
+    return reset();
+}
+
+
 int Convproc::start_process (int abspri, int policy)
 {
     unsigned int k;
@@ -613,8 +629,11 @@ void Convlevel::reset (unsigned int  inpsize,
     _wait = 0;
     _ptind = 0;
     _opind = 0;
-    _trig.init (0, 0);
-    _done.init (0, 0);
+    // A prepared level keeps its worker asleep on _trig between scenes.
+    if (_stat != ST_PROC) {
+        _trig.init (0, 0);
+        _done.init (0, 0);
+    }
 }
 
 
@@ -638,7 +657,9 @@ void Convlevel::start (int abspri, int policy)
     pthread_attr_setscope (&attr, PTHREAD_SCOPE_SYSTEM);
     pthread_attr_setinheritsched (&attr, PTHREAD_EXPLICIT_SCHED);
     pthread_attr_setstacksize (&attr, 0x10000);
-    pthread_create (&_pthr, &attr, static_main, this);
+    if (pthread_create (&_pthr, &attr, static_main, this) == 0) {
+        while (_done.wait() != 0) {}
+    }
     pthread_attr_destroy (&attr);
 }
 
@@ -719,6 +740,7 @@ void *Convlevel::static_main (void *arg)
 void Convlevel::main (void)
 {
     _stat = ST_PROC;
+    _done.post();
     while (true)
     {
 	_trig.wait ();

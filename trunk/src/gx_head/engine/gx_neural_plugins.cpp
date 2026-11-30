@@ -512,6 +512,13 @@ NeuralAmp::RuntimeStatus NeuralAmp::get_runtime_status() const {
     };
 }
 
+bool NeuralAmp::has_lite_model(const Glib::ustring& filename) {
+    ensure_nam_builtin_parsers_registered();
+    auto dsp = nam::get_dsp(std::filesystem::path{std::string(filename)},
+                            nam::PrewarmMode::SKIP, 0.49f);
+    return dsp && dsp->GetRuntimeDSPInfo().runtime_class == nam::RuntimeDSPClass::A2Fast3;
+}
+
 std::unique_ptr<nam::DSP> NeuralAmp::take_cached_model(
     const Glib::ustring& filename, float size, int* sample_rate) {
     const auto cached = std::find_if(
@@ -580,13 +587,6 @@ bool NeuralAmp::prepared_key_matches(const Glib::ustring& filename, float size) 
         [&](const PreparedNamModelDescriptor& entry) {
             return entry.filename == filename && std::fabs(entry.size - size) < 0.0001f;
         });
-}
-
-bool NeuralAmp::has_lite_model(const Glib::ustring& filename) {
-    ensure_nam_builtin_parsers_registered();
-    auto dsp = nam::get_dsp(std::filesystem::path{std::string(filename)},
-                            nam::PrewarmMode::SKIP, 0.49f);
-    return dsp && dsp->GetRuntimeDSPInfo().runtime_class == nam::RuntimeDSPClass::A2Fast3;
 }
 
 PreparedNamModelResult NeuralAmp::prepare_song_models(

@@ -747,9 +747,14 @@ constexpr std::size_t kPreparedIRCacheEntries = 8;
 }
 
 void ConvolverAdapter::suspend_convolver() {
-    if (audio_convolver.exchange(nullptr, std::memory_order_acq_rel)) {
-        sync();
+    const bool published = audio_convolver.exchange(nullptr, std::memory_order_acq_rel) != nullptr;
+    if (published) sync();
+#ifdef GX_PREPARED_CONVOLVER
+    if (conv->is_runnable() && conv->state() == Convproc::ST_PROC && ir_is_prepared(configured_jcset)) {
+        if (published) conv->reset_running_history();
+        return;
     }
+#endif
     if (conv->is_runnable()) {
         conv->stop_process();
     }
@@ -790,15 +795,26 @@ PreparedNamModelResult ConvolverAdapter::prepare_song_irs(
         [&](const CachedIR& entry) {
             return entry.samplerate != rate || entry.buffersize != buffer;
         }), ir_cache.end());
+    const auto warm = [&](GxConvolver& resource) {
+#ifdef GX_PREPARED_CONVOLVER
+        if (!resource.is_runnable()) {
+            int policy, priority;
+            engine.get_sched_priority(policy, priority);
+            return resource.start(policy, priority);
+        }
+#endif
+        return true;
+    };
     for (const auto& setting : prepared_irs) {
         if (has_configured_ir && configured_samplerate == rate &&
             configured_buffersize == buffer && configured_jcset == setting) {
-            ++result.active_hits;
+            if (warm(*conv)) ++result.active_hits;
             continue;
         }
-        if (std::any_of(ir_cache.begin(), ir_cache.end(),
-            [&](const CachedIR& entry) { return entry.settings == setting; })) {
-            ++result.cache_hits;
+        const auto found = std::find_if(ir_cache.begin(), ir_cache.end(),
+            [&](const CachedIR& entry) { return entry.settings == setting; });
+        if (found != ir_cache.end()) {
+            if (warm(*found->convolver)) ++result.cache_hits;
             continue;
         }
         if (ir_cache.size() >= kPreparedIRCacheEntries) {
@@ -808,7 +824,7 @@ PreparedNamModelResult ConvolverAdapter::prepare_song_irs(
             ir_cache.erase(stale);
         }
         auto prepared = configure_ir(setting);
-        if (!prepared) continue;
+        if (!prepared || !warm(*prepared)) continue;
         ir_cache.push_back(CachedIR{setting, rate, buffer, std::move(prepared)});
         ++result.loaded;
     }
@@ -863,9 +879,7 @@ bool ConvolverAdapter::conv_prepare() {
         return false;
     }
     while (!conv->checkstate());
-    if (conv->is_runnable()) {
-        return configuration_matches();
-    }
+    if (conv->is_runnable() && configuration_matches()) return true;
     if (configuration_matches() && conv->state() == Convproc::ST_STOP) {
         return true;
     }
@@ -1187,7 +1201,7 @@ int ConvolverMonoAdapter::activate(bool start, PluginDef *p) {
             return -1;
         }
     } else if (self.conv->is_runnable()) {
-        self.conv->stop_process();
+        self.suspend_convolver();
     }
     return 0;
 }

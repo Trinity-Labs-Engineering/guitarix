@@ -125,7 +125,10 @@ GxJConvSettings ir_settings(const std::string& path) {
     return settings;
 }
 int ir_loads = 0;
+#define GX_PREPARED_CONVOLVER 1
+static int ir_worker_starts = 0;
 struct GxConvolver {
+    void reset_running_history() {}
     unsigned int rate = 48000, buffer = 32;
     int id = 0, status = Convproc::ST_STOP;
     bool ready = false;
@@ -143,7 +146,7 @@ struct GxConvolver {
     void stop_process() { ready = false; status = Convproc::ST_STOP; }
     bool checkstate() const { return true; }
     int state() const { return status; }
-    bool start(int, int) { ready = true; status = Convproc::ST_PROC; return true; }
+    bool start(int, int) { ++ir_worker_starts; ready = true; status = Convproc::ST_PROC; return true; }
 };
 struct Engine { void get_sched_priority(int& policy, int& priority) { policy = priority = 0; } };
 struct Plugin { void set_on_off(bool) {} };
@@ -295,13 +298,14 @@ int main() {
     assert(prepared.active_hits == 1 && prepared.cache_hits == 1 && prepared.loaded == 1);
     assert(ir.audio_convolver.load() == audible && ir.conv->is_runnable());
     const int loaded = ir_loads;
+    const int starts = ir_worker_starts;
     for (int i = 0; i < 10; ++i) {
         ir.jcset = ir_settings("lead"); ir.suspend_convolver(); assert(ir.conv_start());
         assert(ir.audio_convolver.load() == ir.conv.get());
         ir.jcset = ir_settings("clean"); ir.suspend_convolver(); assert(ir.conv_start());
         assert(ir.conv->id == clean);
     }
-    assert(ir_loads == loaded && ir.barriers == 20);
+    assert(ir_loads == loaded && ir.barriers == 20 && ir_worker_starts == starts);
     ir.suspend_convolver(); assert(ir.conv_prepare()); assert(ir.conv_start());
     assert(ir_loads == loaded); // bypass -> enable reuses configuration
     ir.jcset.setGain(0.5f); ir.suspend_convolver(); assert(ir.conv_start());

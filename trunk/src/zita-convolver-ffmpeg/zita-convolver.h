@@ -313,6 +313,7 @@ private:
 // ----------------------------------------------------------------------------
 
 
+#define GX_PREPARED_CONVOLVER 1
 class Convproc
 {
 public:
@@ -400,6 +401,7 @@ public:
                       unsigned int out2);
 
     int reset (void);
+    int reset_running_history (void);
 
     int start_process (int abspri, int policy);
 

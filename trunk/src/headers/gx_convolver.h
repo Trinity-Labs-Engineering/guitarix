@@ -116,6 +116,9 @@ public:
     inline void set_samplerate(unsigned int sr) { samplerate = sr; }
     inline unsigned int get_samplerate() { return samplerate; }
     bool checkstate();
+#ifdef GX_PREPARED_CONVOLVER
+    using Convproc::reset_running_history;
+#endif
     using Convproc::state;
     inline void set_not_runnable()   { ready = false; }
     inline bool is_runnable()        { return ready; }
