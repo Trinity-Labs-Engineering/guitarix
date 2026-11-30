@@ -166,6 +166,7 @@ public:
     Plugin plugin;
     NeuralAmp(ParamMap& param_, std::string id, sigc::slot<void> sync);
     ~NeuralAmp();
+    static bool has_lite_model(const Glib::ustring& filename);
     PreparedNamModelResult prepare_song_models(
         const std::vector<PreparedNamModelDescriptor>& descriptors);
     void begin_scene_parameter_batch(bool externally_muted);

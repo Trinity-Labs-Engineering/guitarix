@@ -72,6 +72,8 @@ struct CmdConnection::methodnames;
 "prepare_mnam_models", true
 "prepare_nam_models", true
 "prepare_ir_configs", true
+"prepare_inline_ir_configs", true
+"nam_has_lite_model", true
 "parameterlist", true
 "get_parameter", true
 "get_parameter_value", true

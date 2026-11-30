@@ -491,7 +491,7 @@ class SceneConvolverMonoPost {
     std::atomic<bool> suspended{false};
     std::atomic<bool> snap_pending{false};
 public:
-    int register_par(const ParamReg& reg);
+    int register_par(const ParamReg& reg, const std::string& prefix);
     void compute(int count, float* dry, float* wet, float* output);
     void suspend_scene_smoother_for_control();
     void finish_scene_smoother_control(bool preset);
@@ -510,7 +510,7 @@ private:
     static int convolver_register(const ParamReg& reg);
     static int jconv_load_ui(const UiBuilder& builder, int format);
 public:
-    ConvolverMonoAdapter(EngineControl& engine, sigc::slot<void> sync);
+    ConvolverMonoAdapter(EngineControl& engine, sigc::slot<void> sync, const char* plugin_id = "jconv_mono");
     ~ConvolverMonoAdapter();
     void suspend_scene_smoother_for_control() { jc_post_mono.suspend_scene_smoother_for_control(); }
     void finish_scene_smoother_control(bool preset) { jc_post_mono.finish_scene_smoother_control(preset); }

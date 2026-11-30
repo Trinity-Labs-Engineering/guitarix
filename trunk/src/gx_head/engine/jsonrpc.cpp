@@ -551,7 +551,16 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
         jw.end_object();
     }
 
-    FUNCTION(prepare_ir_configs) {
+    FUNCTION(nam_has_lite_model) {
+        if (params.size() != 1) throw RpcError(-32602, "Expected one NAM file path");
+        try {
+            jw.write_lit(gx_engine::NeuralAmp::has_lite_model(params[0]->getString()) ? "true" : "false");
+        } catch (const std::exception& error) {
+            throw RpcError(-32602, error.what());
+        }
+    }
+    FUNCTION(prepare_ir_configs)
+    case RPCM_prepare_inline_ir_configs: {
         if (params.empty() || params.size() > 33 || params[0]->getString().empty()) {
             throw RpcError(-32602, "Expected generation followed by at most 32 IR configurations");
         }
@@ -565,7 +574,9 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
             }
             settings.push_back(setting);
         }
-        const auto result = serv.jack.get_engine().mono_convolver.prepare_song_irs(settings);
+        auto& engine = serv.jack.get_engine();
+        auto& convolver = mn->m_id == RPCM_prepare_inline_ir_configs ? engine.inline_convolver : engine.mono_convolver;
+        const auto result = convolver.prepare_song_irs(settings);
         jw.begin_object();
         jw.write_kv("requested", result.requested);
         jw.write_kv("activeHits", result.active_hits);
@@ -593,6 +604,7 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
         bool snap_rack_gain = false;
         bool snap_cab_gain = false;
         bool snap_ir_gain = false;
+        bool snap_inline_gain = false;
         if (params.size() & 1) {
             throw RpcError(-32602, "Invalid param -- array length must be even");
         }
@@ -668,6 +680,7 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
                     attr == "gain.gain" || attr == "gain.on_off";
                 snap_cab_gain = snap_cab_gain ||
                     attr == "cab.output" || attr == "cab.on_off";
+                snap_inline_gain |= attr == "inline_ir.gain" || attr == "inline_ir.wet_dry" || attr == "inline_ir.on_off";
                 snap_ir_gain = snap_ir_gain ||
                     attr == "jconv_mono.gain" || attr == "jconv_mono.wet_dry" ||
                     attr == "jconv_mono.on_off";
@@ -734,7 +747,8 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
             engine.pluginlist.lookup_plugin("gain")->get_on_off();
         snap_cab_gain = snap_cab_gain && engine.cabinet.plugin.get_on_off();
         snap_ir_gain = snap_ir_gain && engine.mono_convolver.plugin.get_on_off();
-        const int requested_gain_snaps =
+        snap_inline_gain &= engine.inline_convolver.plugin.get_on_off();
+        const int requested_gain_snaps = static_cast<int>(snap_inline_gain) +
             static_cast<int>(snap_output_gain) +
             static_cast<int>(snap_nam_gain_rt) +
             static_cast<int>(snap_snam_gain_rt) +
@@ -779,7 +793,7 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
                 engine.preset_muted_scene_smoothers(
                     snap_output_gain, snap_nam_gain_rt,
                     snap_snam_gain_rt, snap_mnam_gain_rt,
-                    snap_rack_gain, snap_cab_gain, snap_ir_gain);
+                    snap_rack_gain, snap_cab_gain, snap_ir_gain, snap_inline_gain);
             if (scene_control_barrier_finished) {
                 output_gain_control_preset = snap_output_gain;
                 nam_gain_control_preset = snap_nam_gain_rt;
@@ -809,6 +823,8 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
             snap_mnam_gain_rt && !mnam_gain_control_preset;
         const bool rack_gain_rt_requested = snap_rack_gain && !rack_gain_control_preset;
         const bool cab_gain_rt_requested = snap_cab_gain && !cab_gain_control_preset;
+        const bool inline_gain_rt_requested = snap_inline_gain && !scene_control_barrier_finished;
+        if (inline_gain_rt_requested) engine.inline_convolver.request_scene_smoother_snap();
         const bool ir_gain_rt_requested = snap_ir_gain && !ir_gain_control_preset;
         if (rack_gain_rt_requested) engine.scene_rack_gain.request_scene_smoother_snap();
         if (cab_gain_rt_requested) engine.cabinet.request_scene_smoother_snap();
@@ -842,7 +858,8 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
             nam_gain_pending || snam_gain_pending || mnam_gain_pending ||
             (rack_gain_rt_requested && engine.scene_rack_gain.is_scene_smoother_snap_pending()) ||
             (cab_gain_rt_requested && engine.cabinet.is_scene_smoother_snap_pending()) ||
-            (ir_gain_rt_requested && engine.mono_convolver.is_scene_smoother_snap_pending());
+            (ir_gain_rt_requested && engine.mono_convolver.is_scene_smoother_snap_pending()) ||
+            (inline_gain_rt_requested && engine.inline_convolver.is_scene_smoother_snap_pending());
         // Control callbacks and chain publication alone do not prove that the
         // new resident scene has reached audio. While Houston owns the hardware
         // mute, observe callback entry on both chains after publication. This
@@ -889,7 +906,8 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
         const bool ir_gain_settled = ir_gain_rt_requested
             ? engine.mono_convolver.finish_scene_smoother_snap()
             : !snap_ir_gain || ir_gain_control_preset;
-        const bool gain_smoothers_settled =
+        const bool inline_gain_settled = !inline_gain_rt_requested || engine.inline_convolver.finish_scene_smoother_snap();
+        const bool gain_smoothers_settled = inline_gain_settled &&
             output_gain_settled && nam_gain_settled &&
             snam_gain_settled && mnam_gain_settled &&
             rack_gain_settled && cab_gain_settled && ir_gain_settled;

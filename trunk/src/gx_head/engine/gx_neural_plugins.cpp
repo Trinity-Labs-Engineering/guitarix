@@ -582,6 +582,13 @@ bool NeuralAmp::prepared_key_matches(const Glib::ustring& filename, float size) 
         });
 }
 
+bool NeuralAmp::has_lite_model(const Glib::ustring& filename) {
+    ensure_nam_builtin_parsers_registered();
+    auto dsp = nam::get_dsp(std::filesystem::path{std::string(filename)},
+                            nam::PrewarmMode::SKIP, 0.49f);
+    return dsp && dsp->GetRuntimeDSPInfo().runtime_class == nam::RuntimeDSPClass::A2Fast3;
+}
+
 PreparedNamModelResult NeuralAmp::prepare_song_models(
     const std::vector<PreparedNamModelDescriptor>& descriptors) {
     PreparedNamModelResult result = {

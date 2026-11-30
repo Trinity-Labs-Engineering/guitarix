@@ -1046,11 +1046,11 @@ int ConvolverStereoAdapter::jconv_load_ui(const UiBuilder& builder, int format) 
  ** class ConvolverMonoAdapter
  */
 
-int SceneConvolverMonoPost::register_par(const ParamReg& reg) {
-    reg.registerFloatVar("jconv_mono.gain", N_("Gain"), "S",
+int SceneConvolverMonoPost::register_par(const ParamReg& reg, const std::string& prefix) {
+    reg.registerFloatVar((prefix + ".gain").c_str(), N_("Gain"), "S",
         N_("gain trim for processed signal (unit: dB)"), &gain_db,
         0.0, -20.0, 20.0, 0.1, 0);
-    reg.registerFloatVar("jconv_mono.wet_dry", N_("wet/dry"), "S",
+    reg.registerFloatVar((prefix + ".wet_dry").c_str(), N_("wet/dry"), "S",
         N_("percentage of processed signal in output signal"), &wet_dry,
         50.0, 0.0, 100.0, 1.0, 0);
     return 0;
@@ -1101,15 +1101,16 @@ void SceneConvolverMonoPost::compute(int count, float* dry, float* wet, float* o
 }
 
 ConvolverMonoAdapter::ConvolverMonoAdapter(
-    EngineControl& engine_, sigc::slot<void> sync_)
+    EngineControl& engine_, sigc::slot<void> sync_, const char* plugin_id)
     : ConvolverAdapter(engine_, sync_) {
     retain_configuration_while_bypassed = true;
-    id = "jconv_mono";
-    name = N_("Convolver");
+    id = plugin_id;
+    const bool is_cab = std::string(id) == "jconv_mono";
+    name = is_cab ? N_("Convolver") : N_("Inline IR");
     register_params = convolver_register;
     set_samplerate = convolver_init;
     activate_plugin = activate;
-    load_ui = jconv_load_ui;
+    load_ui = is_cab ? jconv_load_ui : nullptr;
     mono_audio = convolver;
 }
 
@@ -1134,11 +1135,11 @@ void ConvolverMonoAdapter::convolver(int count, float *input, float *output, Plu
 
 int ConvolverMonoAdapter::convolver_register(const ParamReg& reg) {
     ConvolverMonoAdapter& self = *static_cast<ConvolverMonoAdapter*>(reg.plugin);
-    self.jcp = JConvParameter::insert_param(self.get_parameter_map(), "jconv_mono.convolver", self, &self.jcset);
+    self.jcp = JConvParameter::insert_param(self.get_parameter_map(), std::string(self.id) + ".convolver", self, &self.jcset);
     self.jcp->signal_changed().connect(
     sigc::hide(
         sigc::mem_fun(self, &ConvolverMonoAdapter::restart)));
-    return self.jc_post_mono.register_par(reg);;
+    return self.jc_post_mono.register_par(reg, self.id);
 }
 
 void ConvolverMonoAdapter::convolver_init(unsigned int samplingFreq, PluginDef *p) {

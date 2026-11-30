@@ -298,6 +298,7 @@ GxEngine::GxEngine(const string& plugin_dir, ParameterGroups& groups, const gx_s
       maxlevel(),
       oscilloscope(*this),
       mono_convolver(*this, sigc::mem_fun(mono_chain, &MonoModuleChain::sync)),
+      inline_convolver(*this, sigc::mem_fun(mono_chain, &MonoModuleChain::sync), "inline_ir"),
       stereo_convolver(*this, sigc::mem_fun(stereo_chain, &StereoModuleChain::sync)),
       cabinet(*this, sigc::mem_fun(mono_chain, &MonoModuleChain::sync), resamp),
       cabinet_st(*this, sigc::mem_fun(stereo_chain, &StereoModuleChain::sync), resamp),
@@ -367,8 +368,8 @@ GxEngine::~GxEngine() {
 
 bool GxEngine::preset_muted_scene_smoothers(
     bool output_gain, bool nam_gain, bool snam_gain, bool mnam_gain,
-    bool rack_gain, bool cab_gain, bool ir_gain) {
-    const bool mono_gain = nam_gain || snam_gain || mnam_gain || rack_gain || cab_gain || ir_gain;
+    bool rack_gain, bool cab_gain, bool ir_gain, bool inline_gain) {
+    const bool mono_gain = nam_gain || snam_gain || mnam_gain || rack_gain || cab_gain || ir_gain || inline_gain;
     if (!output_gain && !mono_gain) {
         return true;
     }
@@ -395,6 +396,7 @@ bool GxEngine::preset_muted_scene_smoothers(
     }
     if (rack_gain) scene_rack_gain.suspend_scene_smoother_for_control();
     if (cab_gain) cabinet.suspend_scene_smoother_for_control();
+    if (inline_gain) inline_convolver.suspend_scene_smoother_for_control();
     if (ir_gain) mono_convolver.suspend_scene_smoother_for_control();
 
     const SceneAudioCycleStatus ownership =
@@ -418,6 +420,7 @@ bool GxEngine::preset_muted_scene_smoothers(
     }
     if (rack_gain) scene_rack_gain.finish_scene_smoother_control(acquired);
     if (cab_gain) cabinet.finish_scene_smoother_control(acquired);
+    if (inline_gain) inline_convolver.finish_scene_smoother_control(acquired);
     if (ir_gain) mono_convolver.finish_scene_smoother_control(acquired);
     return acquired;
 }
@@ -511,6 +514,7 @@ void GxEngine::load_static_plugins() {
     pl.add(gx_effects::overdrive::plugin(),       PLUGIN_POS_RACK, PGN_GUI);
     pl.add(gx_effects::echo::plugin(),            PLUGIN_POS_RACK, PGN_GUI);
     pl.add(gx_effects::delay::plugin(),           PLUGIN_POS_RACK, PGN_GUI);
+    pl.add(&inline_convolver.plugin,              PLUGIN_POS_RACK, PGN_GUI);
     pl.add(&mono_convolver.plugin,                PLUGIN_POS_RACK, PGN_GUI);
     pl.add(gx_effects::freeverb::plugin(),        PLUGIN_POS_RACK, PGN_GUI);
     pl.add(gx_effects::spring_reverb::plugin(), PLUGIN_POS_RACK, PGN_GUI);

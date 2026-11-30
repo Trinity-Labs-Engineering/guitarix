@@ -28,6 +28,8 @@ enum jsonrpc_method {
 	RPCM_prepare_mnam_models,
 	RPCM_prepare_nam_models,
 	RPCM_prepare_ir_configs,
+	RPCM_prepare_inline_ir_configs,
+	RPCM_nam_has_lite_model,
 	RPCM_parameterlist,
 	RPCM_get_parameter,
 	RPCM_get_parameter_value,
