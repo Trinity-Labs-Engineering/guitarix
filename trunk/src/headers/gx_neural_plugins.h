@@ -32,6 +32,7 @@
 #include "RTNeural.h"
 #pragma GCC diagnostic pop
 
+#include "gx_capture_tone.h"
 #include <cstdint>
 #include <mutex>
 #include <memory>
@@ -87,6 +88,7 @@ public:
  */
 
 class NeuralAmp: public PluginDef {
+    CaptureTone tone;
 private:
     struct CachedNamModel {
         Glib::ustring filename;
@@ -187,6 +189,7 @@ public:
  */
 
 class NeuralAmpMulti: public PluginDef {
+    CaptureTone tone_a, tone_b;
 private:
     struct CachedNamModel {
         char slot;

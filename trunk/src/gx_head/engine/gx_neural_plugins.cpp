@@ -669,6 +669,7 @@ void NeuralAmp::clear_state_f_static(PluginDef *p)
 
 inline void NeuralAmp::init(unsigned int sample_rate)
 {
+    tone.init(sample_rate);
     fSampleRate = sample_rate;
     clear_state_f();
     reset_nam_filelist(nam_file_names);
@@ -751,6 +752,7 @@ void always_inline NeuralAmp::compute(int count, float *input0, float *output0)
         output0[i0] = float(double(output0[i0]) * fRec1[0]);
         fRec1[1] = fRec1[0];
     }
+    tone.process(output0, count);
     if (ramp.mode == ramp.DOWN || ramp.mode == ramp.DEAD) ramp.rampDown(count, output0);
     else if (ramp.mode == ramp.UP) ramp.rampUp(count, output0);
 }
@@ -859,6 +861,7 @@ void NeuralAmp::create_nam_filelist() {
 
 int NeuralAmp::register_par(const ParamReg& reg)
 {
+    tone.register_controls(reg, idstring + ".tone_");
     reg.registerFloatVar((idstring + ".input").c_str(),N_("Input"),"S",N_("gain (dB)"),&fVslider0, 0.0, -40.0, 20.0, 0.1, 0);
     reg.registerFloatVar((idstring + ".output").c_str(),N_("Output"),"S",N_("gain (dB)"),&fVslider1, 0.0, -40.0, 20.0, 0.1, 0);
     reg.registerFloatVar((idstring + ".size").c_str(),N_("Size"),"S",N_("slimmable NAM model size"),&fVslider2, kDefaultNamSlimmableSize, 0.0, 1.0, 0.01, 0);
@@ -1259,6 +1262,8 @@ void NeuralAmpMulti::clear_state_f_static(PluginDef *p)
 
 inline void NeuralAmpMulti::init(unsigned int sample_rate)
 {
+    tone_a.init(sample_rate);
+    tone_b.init(sample_rate);
     fSampleRate = sample_rate;
     clear_state_f();
     reset_nam_filelist(nam_afile_names);
@@ -1354,6 +1359,7 @@ void always_inline NeuralAmpMulti::processModelA(int count, float *bufa) {
         for (int i0 = 0; i0 < count; ++i0) {
             bufa[i0] = float(double(bufa[i0]) * calibration_gain);
         }
+        tone_a.process(bufa, count);
         if (rampA.mode == rampA.DOWN || rampA.mode == rampA.DEAD) rampA.rampDown(count, bufa);
         else if (rampA.mode == rampA.UP) rampA.rampUp(count, bufa);
     }
@@ -1406,6 +1412,7 @@ void always_inline NeuralAmpMulti::processModelB() {
         for (int i0 = 0; i0 < nframes; ++i0) {
             buf[i0] = float(double(buf[i0]) * calibration_gain);
         }
+        tone_b.process(buf, nframes);
         if (rampB.mode == rampB.DOWN || rampB.mode == rampB.DEAD) rampB.rampDown(nframes, buf);
         else if (rampB.mode == rampB.UP) rampB.rampUp(nframes, buf);
     }
@@ -1714,6 +1721,8 @@ void NeuralAmpMulti::create_nam_bfilelist() {
 
 int NeuralAmpMulti::register_par(const ParamReg& reg)
 {
+    tone_a.register_controls(reg, idstring + ".tone_a_");
+    tone_b.register_controls(reg, idstring + ".tone_b_");
     reg.registerFloatVar((idstring + ".input").c_str(),N_("Input A"),"S",N_("gain (dB)"),&fVslider0, 0.0, -20.0, 20.0, 0.1, 0);
     reg.registerFloatVar((idstring + ".inputb").c_str(),N_("Input B"),"S",N_("gain (dB)"),&fVslider01, 0.0, -20.0, 20.0, 0.1, 0);
     reg.registerFloatVar((idstring + ".cdelay").c_str(),N_("Delta Delay"),"S",N_("Delay A/B"),&fVslider02, 0.0, -4096.0, 4096.0, 1.0, 0);

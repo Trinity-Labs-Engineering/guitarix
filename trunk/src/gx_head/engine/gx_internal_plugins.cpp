@@ -1137,6 +1137,7 @@ void ConvolverMonoAdapter::convolver(int count, float *input, float *output, Plu
     if (current && current->is_runnable()) {
         float conv_out[count];
         if (current->compute(count, input, conv_out)) {
+            self.tone.process(conv_out, count);
             self.jc_post_mono.compute(count, input, conv_out, output);
             return;
         }
@@ -1153,11 +1154,13 @@ int ConvolverMonoAdapter::convolver_register(const ParamReg& reg) {
     self.jcp->signal_changed().connect(
     sigc::hide(
         sigc::mem_fun(self, &ConvolverMonoAdapter::restart)));
+    self.tone.register_controls(reg, std::string(self.id) + ".tone_");
     return self.jc_post_mono.register_par(reg, self.id);
 }
 
 void ConvolverMonoAdapter::convolver_init(unsigned int samplingFreq, PluginDef *p) {
     ConvolverMonoAdapter& self = *static_cast<ConvolverMonoAdapter*>(p);
+    self.tone.init(samplingFreq);
     boost::mutex::scoped_lock lock(self.activate_mutex);
     if (self.activated) {
         if (self.conv->is_runnable()) {
@@ -1614,6 +1617,7 @@ bool CabinetConvolver::do_update() {
 }
 
 bool CabinetConvolver::start(bool force) {
+    tone.init(SamplingFreq);
     // Activation/scene preparation must not resume at a stale bypassed level.
     output_gain = std::pow(10.0f, 0.05f * output_level);
     if (force) {
@@ -1673,6 +1677,7 @@ void CabinetConvolver::run_cab_conf(int count, float *input0, float *output0, Pl
     }
     self.smp.down(buf, output0);
     self.impf.compute(count,output0,output0);
+    self.tone.process(output0, count);
     // The shared scene barrier owns only the trim accumulator; convolution
     // history continues to advance while the external output guard is held.
     if (self.scene_gain_suspended.load(std::memory_order_acquire)) return;
@@ -1694,6 +1699,7 @@ void CabinetConvolver::run_cab_conf(int count, float *input0, float *output0, Pl
 
 int CabinetConvolver::register_cab(const ParamReg& reg) {
     CabinetConvolver& cab = *static_cast<CabinetConvolver*>(reg.plugin);
+    cab.tone.register_controls(reg, "cab.tone_");
     reg.registerIntVar("cab.select", "select", "B", "", &cab.cabinet, 0, 0, 0, cab.cab_names);
     reg.registerFloatVar("cab.Level", N_("Level"),  "S", N_("Level"), &cab.level,  1.0, 0.5, 5.0, 0.5, 0);
     reg.registerFloatVar("cab.output", N_("Output"), "S", N_("Output trim (dB)"), &cab.output_level, 0.0, -60.0, 40.0, 0.01, 0);

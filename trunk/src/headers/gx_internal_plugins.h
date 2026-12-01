@@ -501,6 +501,7 @@ public:
 };
 
 class ConvolverMonoAdapter: public ConvolverAdapter {
+    CaptureTone tone;
 private:
     SceneConvolverMonoPost jc_post_mono;
     // wrapper for the rack order function pointers
@@ -593,6 +594,7 @@ public:
 #endif
 
 class CabinetConvolver: public FixedBaseConvolver {
+    CaptureTone tone;
 private:
     int current_cab;
     float level;
