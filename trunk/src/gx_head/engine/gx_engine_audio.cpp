@@ -497,6 +497,7 @@ void __rt_func MonoModuleChain::process(int count, float *input, float *output) 
     }
     memcpy(output, input, count*sizeof(float));
     route_input_gate.process(output, count);
+    loop_calibration.process(output, count);
     // A small set of input-dependent resident processors (currently the
     // compressors and expander) must observe the live signal even while their audible
     // output is bypassed. Reuse one stack buffer for every such processor;
@@ -879,6 +880,9 @@ ModuleSequencer::ModuleSequencer()
       ov_disabled(0),
       mono_chain(),
       stereo_chain() {
+    // EngineControl::init also emits this signal on the initial JACK connection.
+    signal_samplerate_change().connect(
+        sigc::mem_fun(mono_chain.loop_calibration, &LoopCalibration::set_samplerate));
     overload_detected.connect(
 	sigc::mem_fun(this, &ModuleSequencer::check_overload));
 }

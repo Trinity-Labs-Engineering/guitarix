@@ -35,25 +35,26 @@ namespace gx_engine {
  **  class NoiseGate
  */
 
-NoiseGate::NoiseGate() : inputdef() , inputlevel() {
+NoiseGate::NoiseGate(bool at_input) : inputdef() , inputlevel() {
 
     off = true;
     fnglevel = 0;
     ngate = 1;
     
     version = PLUGINDEF_VERSION;
-    flags = PGN_SNOOP;
+    flags = at_input ? 0 : PGN_SNOOP;
     groups = 0;
     category = "NONE";
-    id = "noise_gate";
-    name = N_("Noise Gate");
+    id = at_input ? "loop_input_gate" : "noise_gate";
+    name = at_input ? N_("Input Gate") : N_("Noise Gate");
     stereo_audio = 0;
-    mono_audio = inputlevel_compute;
+    mono_audio = at_input ? inputgate_compute : inputlevel_compute;
     register_params = noisegate_params_static;
     set_samplerate = 0;
     activate_plugin = noisegate_activate;
     load_ui = 0;
     clear_state = 0;
+    if (at_input) clear_state = [](PluginDef* p) { static_cast<NoiseGate*>(p)->ngate = 1; };
     delete_instance = 0;
 
     inputlevel.set_pdef(&inputdef);
@@ -79,8 +80,17 @@ void NoiseGate::inputlevel_compute(int count, float *input, float *output, Plugi
     static_cast<NoiseGate*>(p)->inputlevel_process(count, input, output);
 }
 
+// The fixed loop pedal detects and attenuates at the input, before any
+// distortion or time effects. The legacy amp gate keeps its output follower.
+void NoiseGate::inputgate_compute(int count, float* input, float* output, PluginDef* p) {
+    auto& gate = *static_cast<NoiseGate*>(p);
+    if (!count) return;
+    gate.inputlevel_process(count, input, output);
+    for (int i = 0; i < count; ++i) output[i] = input[i] * gate.ngate;
+}
+
 int NoiseGate::noisegate_register(const ParamReg& reg) {
-    reg.registerFloatVar("noise_gate.threshold", N_("Threshold"), "S", "", &fnglevel,
+    reg.registerFloatVar((std::string(id) + ".threshold").c_str(), N_("Threshold"), "S", "", &fnglevel,
              0.017f, 0.01f, 0.31f, 0.001f, 0);
     return 0;
 }
@@ -91,6 +101,7 @@ int NoiseGate::noisegate_params_static(const ParamReg& reg) {
 
 int NoiseGate::noisegate_start(bool start) {
     off = !inputlevel.get_on_off();
+    if (start && mono_audio == inputgate_compute) ngate = 1;
     return 0;
 }
 

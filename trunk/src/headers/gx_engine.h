@@ -84,6 +84,7 @@ public:
     ModuleSelectorFromList poweramps;
     // internal audio modules
     NoiseGate noisegate;
+    NoiseGate loop_input_gate{true};
     OutPutGate outputgate;
     SceneOutputLevel scene_outputlevel;
     SceneOutputLevel scene_rack_gain;

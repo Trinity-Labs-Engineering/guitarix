@@ -23,6 +23,7 @@
 #include "gx_rt_cycle_latch.h"
 #include "gx_scene_input_history.h"
 #include "gx_route_input_gate.h"
+#include "gx_loop_calibration.h"
 
 namespace gx_engine {
 
@@ -306,6 +307,7 @@ class MonoModuleChain: public ThreadSafeChainPointer<monochain_data> {
     SceneInputHistory scene_input_history;
     std::uintptr_t history_upstream_signature = 0;
 public:
+    LoopCalibration loop_calibration;
     RouteInputGate route_input_gate;
     MonoModuleChain(): ThreadSafeChainPointer<monochain_data>() {}
     void set_samplerate(int samplerate) {

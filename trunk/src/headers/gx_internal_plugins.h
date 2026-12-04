@@ -119,6 +119,7 @@ private:
     inline int noisegate_register(const ParamReg& reg);
     inline int noisegate_start(bool start);
     static int noisegate_params_static(const ParamReg& reg);
+    static void inputgate_compute(int count, float* input, float* output, PluginDef* p);
     static void inputlevel_compute(int count, float *input0, float *output0, PluginDef*);
     static int noisegate_activate(bool start, PluginDef *pdef);
 public:
@@ -127,7 +128,7 @@ public:
     float ngate;
     PluginDef inputdef;
     Plugin inputlevel;
-    NoiseGate();
+    explicit NoiseGate(bool at_input = false);
 };
 
 /****************************************************************
