@@ -174,11 +174,18 @@ void check_silent_controls() {
                 auto y = render(p,silence);
                 const float peak = std::abs(*std::max_element(y.begin(),y.end(),
                     [](float a,float b){return std::abs(a)<std::abs(b);}));
-                if (peak > 0.001f) {
+                if (peak > (index == 3 ? 0.f : 0.001f)) {
                     std::cerr << id << " produced " << peak << " at zero input\n";
                     std::abort();
                 }
             }
+        }
+        if (index == 3) {
+            auto quiet_note = input(48000,8192);
+            for (auto& sample : quiet_note) sample *= 0.0001f;
+            *controls.at("audition_fuzz_machine.fuzz").value = 0;
+            // Preserve real notes well below -80 dBFS during a pot sweep.
+            assert(energy(render(p,quiet_note),512) > 1e-10);
         }
         p->delete_instance(p);
     }

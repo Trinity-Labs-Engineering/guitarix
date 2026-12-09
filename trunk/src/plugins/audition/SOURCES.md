@@ -123,10 +123,12 @@ Both fade down for 8 ms, restore the selected circuit at zero and fade back up.
 Bias Fuzz solves its DC operating point at reset using the current controls.
 WDF snapshots restore capacitor state and cached scattering waves without copying
 topology references. Instances do not share mutable histories. Native continuous
-controls use a 15 ms ramp; mode changes in Tone Machine, Muff, Tone King and Fuzz
-Machine crossfade. Fuzz Machine attenuates model noise as its input envelope
-falls from −60 to −80 dBFS with a 50 ms release. A 5 ms activation fade
-suppresses reset transients.
+controls use a 15 ms ramp. Mode changes in Tone Machine, Muff and Tone King
+crossfade. Fuzz Machine runs the selected network twice with identical Fuzz
+automation. Subtracting the zero-input copy cancels
+the control's own output while preserving the guitar's response. Each mode uses
+the same two network evaluations per sample. Changing Mode fades through zero
+over 16 ms. A 5 ms activation fade suppresses reset transients.
 
 From Guitarix `trunk`:
 
