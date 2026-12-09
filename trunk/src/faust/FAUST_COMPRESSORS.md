@@ -75,10 +75,12 @@ There is no lookahead buffer, whole-sample onset delay or additional switching w
   owners of shared models, bypass and re-entry retain a single scene RPC. Existing
   software/firmware ramps and wait budgets are unchanged. Full switching time
   still depends on routing, resource preparation, preset and target CPU load.
-- Panels resolve controls and units by DSP ID, including renamed presets. All
-  six/seven controls are visible and use the existing touch, footswitch, expression
-  and modifier paths. The legacy `compressor.*` transfer graph/meter does not
-  describe these models and is not shown. No extra meter process starts.
+- The five dynamics panels resolve controls and units by DSP ID, including
+  renamed presets. Touch, footswitches, expression pedals and modifiers use the
+  same parameter paths. While a panel is open, the loop's Guitarix telemetry
+  server publishes input and output peaks and the gain computer's reduction at
+  `/dynamics/<DSP ID>`. The readings follow the selected processor inside its
+  signal chain. The static curve shows its steady-state response.
 
 ## Verification
 

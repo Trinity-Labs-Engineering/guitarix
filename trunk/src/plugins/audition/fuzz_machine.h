@@ -64,12 +64,16 @@ class FuzzMachine {
     std::array<double,2> zero{};
     RateBridge bridge;
     double fs=96000,fuzz=0.5,level=0.75,blend=1;
+    // The conditioned networks can emit a tone when only their Fuzz input
+    // changes. Fade their residual output below the guitar input noise floor.
+    double inputEnvelope=0, releasePole=0;
     int mode=1;
 public:
     void configure(const Params& p) {fuzz=p[0];mode=int(p[1]);level=1.5*p[2];}
     void prepare(double rate,const Params& p) {
         bool family44=std::fmod(rate,44100.0)==0;
         fs=family44?88200:96000;bridge.prepare(rate,fs);configure(p);
+        releasePole=std::exp(-1/(0.05*rate));
         models[0].load(family44?fuzz_15_88:fuzz_15);models[1].load(family44?fuzz_2_88:fuzz_2);
         for(int i=0;i<2;++i) {
             dc[i].highpass(30,fs);
@@ -77,9 +81,11 @@ public:
         }
         initial=models;reset();
     }
-    void reset() {models=initial;for(auto& f:dc)f.reset();bridge.reset();blend=mode;}
+    void reset() {inputEnvelope=0;models=initial;for(auto& f:dc)f.reset();bridge.reset();blend=mode;}
     double tick(double x) {
-        return level*bridge.tick(x,[this](double v){
+        inputEnvelope=std::max(std::abs(x),inputEnvelope*releasePole);
+        const double activity=std::clamp((inputEnvelope-0.0001)/0.0009,0.0,1.0);
+        return activity*level*bridge.tick(x,[this](double v){
             double a=dc[0].tick(models[0].tick(v,fuzz)-zero[0]);
             double b=dc[1].tick(models[1].tick(v,fuzz)-zero[1]);
             blend+=(mode-blend)*(1-std::exp(-1/(0.01*fs)));

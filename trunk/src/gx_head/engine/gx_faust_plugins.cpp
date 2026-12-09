@@ -19,6 +19,7 @@
  * --------------------------------------------------------------------------
  */
 
+#include "gx_dynamics_meter.h"
 #include <glibmm/i18n.h>
 #include <cstdlib>
 #include <cmath>

@@ -1,5 +1,6 @@
 // Offline measurements of the actual registered DSP, including the 32-frame
 // production block size. No JACK server, GUI, or synthetic DSP substitute.
+#include "gx_dynamics_meter.h"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -17,6 +18,7 @@ namespace effects {
 #include "faust-generated/fet_compressor.cc"
 #include "faust-generated/opto_compressor.cc"
 #include "faust-generated/compressor.cc"
+#include "faust-generated/expander.cc"
 }
 #undef min
 #undef max
@@ -255,7 +257,44 @@ static void resident(PluginDef* p,int rate) {
     defaults(p);
 }
 
+static void check_meter() {
+    using gx_dynamics::Model;
+    using Factory = PluginDef*(*)();
+    const std::pair<Model,Factory> models[] = {
+        {Model::studio_compressor,effects::studio_compressor::plugin},
+        {Model::fet_compressor,effects::fet_compressor::plugin},
+        {Model::opto_compressor,effects::opto_compressor::plugin},
+        {Model::compressor,effects::compressor::plugin}, {Model::expander,effects::expander::plugin},
+    };
+    for (const auto& [model, factory] : models) {
+        auto* p = factory();
+        prepare(p,48000);
+        const float input = model == Model::expander ? .001f : .7f;
+        const bool parallel = controls.count(std::string(p->id)+".mix");
+        if (parallel) set(p,"mix",0);
+        dc(p,48000,input);
+        assert(gx_dynamics::meter.drain(model).count == 0);
+        gx_dynamics::meter.selected.store(model);
+        std::vector<float> in_place(32,input);
+        callback(p,32,in_place.data(),in_place.data());
+        const auto frame = gx_dynamics::meter.drain(model);
+        assert(frame.rate == 48000 && frame.count == 32);
+        assert(frame.input == input && frame.output == *std::max_element(in_place.begin(),in_place.end()));
+        // Internal reduction is meaningful even when the dry mix is 100%.
+        assert(frame.reduction > 1);
+        if (parallel) assert(std::abs(input-frame.output) < 1.e-6);
+        else assert(std::abs(db(frame.input)-db(frame.output)-frame.reduction) < .02);
+        gx_dynamics::tracking_bypassed_audio = true;
+        callback(p,32,in_place.data(),in_place.data());
+        assert(gx_dynamics::meter.drain(model).count == 0);
+        gx_dynamics::tracking_bypassed_audio = false;
+        gx_dynamics::meter.selected.store(Model::none);
+        p->delete_instance(p);
+    }
+}
+
 int main(int argc,char** argv) {
+    if (argc == 1) check_meter();
     using Factory=PluginDef*(*)();
     std::vector<Factory> factories={effects::studio_compressor::plugin,effects::fet_compressor::plugin,effects::opto_compressor::plugin};
     if (argc>1 && std::string(argv[1])=="--benchmark") factories.push_back(effects::compressor::plugin);

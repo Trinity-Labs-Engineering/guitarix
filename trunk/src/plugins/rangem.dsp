@@ -14,7 +14,7 @@ process = pre : _<:*(dry),(*(wet) : fi.iir((b0/a0,b1/a0,b2/a0,b3/a0),(a1/a0,a2/a
     s = 0.993;
     fs = float(ma.SR);
     pre = _;
-    wet = vslider("wet_dry[name:wet/dry][tooltip:percentage of processed signal in output signal]",  100, 0, 100, 1) : /(100);
+    wet = vslider("wet_dry[name:wet/dry][tooltip:percentage of processed signal in output signal]",  100, 0, 100, 1) : /(100) : si.smooth(ba.tau2pole(0.01) * (1 : mem));
     dry = 1 - wet;
 
     

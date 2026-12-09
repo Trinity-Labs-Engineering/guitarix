@@ -83,6 +83,19 @@ class Percolator {
     OnePole dc;
     double harmonics=0.5,level=0.5,sourceResistance=1000;
     int clipping=0,version=1;
+    ModeTransition mode;
+    std::array<std::array<double,8>,6> operatingPoints;
+    void select(int index) {
+        clipping = index % 3;
+        version = index / 3;
+        c.caps[3].c=version?2.2e-6:1e-6;c.caps[4].c=version?1.5e-9:1e-9;
+    }
+    void restore(int index) {
+        select(index);
+        c.initial = operatingPoints[index];
+        c.reset();
+        dc.reset(); bridge.reset();
+    }
     void stamp() {
         c.resistor(0,-2,sourceResistance);
         c.resistor(1,2,version?51000:220000);c.resistor(2,-1,version?91000:20000);
@@ -95,26 +108,29 @@ class Percolator {
 public:
     void configure(const Params& p) {
         harmonics=logPot(p[0]);sourceResistance=1000+100000*harmonics*(1-harmonics);
-        level=p[1];clipping=int(p[2]);version=int(p[3]);
-        c.caps[3].c=version?2.2e-6:1e-6;c.caps[4].c=version?1.5e-9:1e-9;
+        level=p[1];mode.target=int(p[3])*3+int(p[2]);
     }
     void prepare(double rate,const Params& p) {
         c.fs=2*rate;c.supply=8.7;c.count=0;
         c.capacitor(0,-1,100e-12);c.capacitor(0,1,47e-9);c.capacitor(3,-1,47e-6);
         c.capacitor(4,2,2.2e-6);c.capacitor(2,-1,1.5e-9);c.capacitor(5,6,100e-9);
         configure(p);
-        dc.highpass(20,c.fs);bridge.prepare(rate,c.fs);reset();
+        dc.highpass(20,c.fs);bridge.prepare(rate,c.fs);
+        mode.prepare(rate);
+        // The input coupling capacitor isolates the bias point from Harmonics.
+        // Solve each topology at setup, never in a switching callback.
+        for (int i=0; i<6; ++i) {
+            select(i);
+            c.v={0,0.2,0.2,0.5,1.1,3,0,0};c.input=0;
+            c.solve([this]{stamp();},true);
+            operatingPoints[i] = c.v;
+        }
+        reset();
     }
-    void reset() {
-        // Scene controls may differ from prepare(): seed the capacitor voltages
-        // from this circuit's current DC operating point, not the factory one.
-        // Use the same bounded solve/initial guess as a fresh configured model.
-        c.v={0,0.2,0.2,0.5,1.1,3,0,0};c.input=0;
-        c.solve([this]{stamp();},true);c.save();c.reset();
-        dc.reset();bridge.reset();
-    }
+    void reset() { mode.reset(mode.target); restore(mode.current); }
     double tick(double x) {
-        return level*bridge.tick(x,[this](double v){c.input=v*harmonics;c.solve([this]{stamp();});return dc.tick(c.v[6]);});
+        mode.advance([this](int next){restore(next);});
+        return mode.gain*level*bridge.tick(x,[this](double v){c.input=v*harmonics;c.solve([this]{stamp();});return dc.tick(c.v[6]);});
     }
 };
 

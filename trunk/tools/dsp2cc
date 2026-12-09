@@ -389,6 +389,9 @@ class Parser(object):
             m = vbargraph(line) or hbargraph(line)
             if m:
                 vn = m.group(2)
+                if m.group(1) == "dynamics_reduction_db":
+                    self.dynamics_reduction = vn
+                    continue
                 self.ui.add(vn, "type", "SO")
                 self.ui.add(vn, "id", make_name(m.group(1)))
                 self.ui.add(vn, "value", ("0",)+m.groups()[2:]+("0",))
@@ -531,6 +534,9 @@ class Parser(object):
             m = param_matcher(l);
             if m:
                 var = m.group(1)
+                if var == self.dynamics_reduction:
+                    out.append(l)
+                    continue
                 alias = self.ui.has(var,"alias")
                 if init_type in ("plugin-lv2"):
                     if not alias:
@@ -588,6 +594,7 @@ class Parser(object):
         self.insert_p = None
         self.has_insert_p = False
         self.has_vector = False
+        self.dynamics_reduction = None
         self.drywetbox = None
         self.has_drywetbox = False
         self.volume_p = None
@@ -1096,6 +1103,9 @@ private:
 #endif
 #if %(has_drywetbox)s
 	FAUSTFLOAT fsliderdw0;
+#if %(smooth_drywet)s
+    double wet_mix = -1, mix_pole = 0;
+#endif
 #endif
 #if %(has_volume_p)s
 	FAUSTFLOAT 	fsliderV0;
@@ -1198,6 +1208,9 @@ Dsp::~Dsp() {
 #if %(has_state)s
 inline void Dsp::clear_state_f()
 {
+#if %(smooth_drywet)s
+    wet_mix = -1;
+#endif
 #if %(has_activate)s
 	if (!mem_allocated) return;
 #endif
@@ -1239,6 +1252,9 @@ inline void Dsp::init(unsigned int RsamplingFreq)
 #if %(no_oversample)s
 inline void Dsp::init(unsigned int %(sample_rate_param)s)
 {
+#endif
+#if %(smooth_drywet)s
+    mix_pole = std::exp(-1.0 / (0.01 * %(host_rate_param)s));
 #endif
 %(init_body)s\
 #if %(has_insert_p)s
@@ -1393,7 +1409,13 @@ void always_inline Dsp::compute(int %(countname)s%(compute_args)s)
 #if %(has_plugindef)s
 void __rt_func Dsp::compute_static(int %(countname)s%(compute_args)s, PluginDef *p)
 {
+#if %(has_dynamics_meter)s
+    auto* dsp = static_cast<Dsp*>(p);
+    gx_dynamics::meter.process(gx_dynamics::Model::%(namespace)s, %(countname)s, dsp->fSampleRate,
+        %(input_buffer)s, %(output_buffer)s, dsp->%(dynamics_reduction)s, [&] { dsp->compute(%(countname)s%(compute_call_args)s); });
+#else
 	static_cast<Dsp*>(p)->compute(%(countname)s%(compute_call_args)s);
+#endif
 }
 
 #endif
@@ -2164,6 +2186,20 @@ class Output(object):
             dry_wetbox_mono_pre = ""
             dry_wetbox_mono_post = ""
 
+        if self.parser.drywetbox == "smooth" and not has_lv2:
+            channel = "X0" if self.options.vectorize else "0"
+            dry_wetbox_mono_pre = f"""
+    const double target_mix = 0.01 * fsliderdw0;
+    if (wet_mix < 0) wet_mix = target_mix;
+    FAUSTFLOAT dryinput[count];
+    memcpy(dryinput, input{channel}, count * sizeof(FAUSTFLOAT));
+"""
+            dry_wetbox_mono_post = f"""
+    for (int i = 0; i < count; ++i) {{
+        wet_mix = target_mix + mix_pole * (wet_mix - target_mix);
+        output{channel}[i] = dryinput[i] + wet_mix * (output{channel}[i] - dryinput[i]);
+    }}
+"""
         if self.parser.has_volume_p:
             volume_pre = volume_mono_pre
             if self.options.vectorize:
@@ -2216,6 +2252,11 @@ class Output(object):
             has_state = self.state_init != "",
             has_state_no_activate = self.state_init != "" and not self.has_activate,
             init_body = self.parser_sect("var-init", 1, filt=self.parser.ui.var_filter(1)),
+            input_buffer = "inputX0" if self.parser.has_vector else "input0",
+            output_buffer = "outputX0" if self.parser.has_vector else "output0",
+            has_dynamics_meter = bool(self.parser.dynamics_reduction),
+            dynamics_reduction = self.parser.dynamics_reduction or "",
+            smooth_drywet = self.parser.drywetbox == "smooth" and not has_lv2,
             dsp_initlist = self.dsp_initlist(has_plugindef, has_lv2),
             var_alloc = self.parser_sect("var-alloc", 1),
             var_free = self.parser_sect("var-free", 1),
@@ -2268,6 +2309,7 @@ class Output(object):
             has_separate_header = fp_head is not None,
             header_name = h_name,
             sharedlib = self.options.template_type == "sharedlib",
+            host_rate_param = self.parser.sample_rate_param if self.parser.no_oversample else "RsamplingFreq",
             sample_rate_param = self.parser.sample_rate_param,
             sample_rate_var = self.parser.sample_rate_var,
             ))

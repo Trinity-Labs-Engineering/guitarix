@@ -26,6 +26,7 @@ private:
 	double fRec8[2];
 	double fRec6[2];
 	double fRec4[2];
+	FAUSTFLOAT fHbargraph0;
 	double fRec2[2];
 	double fVec2[2];
 	FAUSTFLOAT fHslider6;
@@ -96,7 +97,7 @@ void Dsp::clear_state_f_static(PluginDef *p)
 inline void Dsp::init(unsigned int sample_rate)
 {
 	fSampleRate = sample_rate;
-	fConst0 = std::min<double>(1.92e+05, std::max<double>(1.0, static_cast<double>(fSampleRate)));
+	fConst0 = std::min<double>(1.92e+05, std::max<double>(1.0, double(fSampleRate)));
 	fConst1 = std::exp(-(1e+02 / fConst0));
 	fConst2 = 1.0 / fConst0;
 	clear_state_f();
@@ -109,20 +110,20 @@ void Dsp::init_static(unsigned int sample_rate, PluginDef *p)
 
 void always_inline Dsp::compute(int count, FAUSTFLOAT *input0, FAUSTFLOAT *output0)
 {
-	double fSlow0 = static_cast<double>(fHslider0);
-	double fSlow1 = static_cast<double>(fHslider1);
-	double fSlow2 = static_cast<double>(fHslider2);
-	double fSlow3 = static_cast<double>(fHslider3);
-	double fSlow4 = static_cast<double>(fHslider4);
-	int iSlow5 = std::min<int>(3, std::max<int>(0, static_cast<int>(static_cast<double>(fHslider5))));
-	double fSlow6 = static_cast<double>(((iSlow5 >= 2) ? ((iSlow5 >= 3) ? 20 : 12) : ((iSlow5 >= 1) ? 8 : 4)));
-	double fSlow7 = static_cast<double>(fHslider6);
+	double fSlow0 = double(fHslider0);
+	double fSlow1 = double(fHslider1);
+	double fSlow2 = double(fHslider2);
+	double fSlow3 = double(fHslider3);
+	double fSlow4 = double(fHslider4);
+	int iSlow5 = std::min<int>(3, std::max<int>(0, int(double(fHslider5))));
+	double fSlow6 = double(((iSlow5 >= 2) ? ((iSlow5 >= 3) ? 20 : 12) : ((iSlow5 >= 1) ? 8 : 4)));
+	double fSlow7 = double(fHslider6);
 	for (int i0 = 0; i0 < count; i0 = i0 + 1) {
-		double fTemp0 = static_cast<double>(input0[i0]);
+		double fTemp0 = double(input0[i0]);
 		fVec0[0] = fTemp0;
 		iVec1[0] = 1;
 		double fTemp1 = 0.5 * (fTemp0 + fVec0[1]);
-		double fTemp2 = static_cast<double>(iVec1[1]);
+		double fTemp2 = double(iVec1[1]);
 		double fTemp3 = 1.0 - fConst1 * fTemp2;
 		fRec0[0] = fSlow0 * fTemp3 + fConst1 * fTemp2 * fRec0[1];
 		fRec1[0] = fSlow1 * fTemp3 + fConst1 * fTemp2 * fRec1[1];
@@ -144,12 +145,13 @@ void always_inline Dsp::compute(int count, FAUSTFLOAT *input0, FAUSTFLOAT *outpu
 		double fTemp14 = 1.5 / fRec8[0];
 		int iTemp15 = (fTemp13 > (-18.0 - fTemp14)) + (fTemp13 > (fTemp14 + -18.0));
 		fRec4[0] = fTemp6 * fRec4[1] - (1.0 - fTemp6) * std::max<double>(0.0, ((iTemp15 == 0) ? 0.0 : ((iTemp15 == 1) ? 0.5 * (mydsp_faustpower2_f(fTemp13 + fTemp14 + 18.0) / std::max<double>(1e-06, 3.0 / fRec8[0])) : fTemp13 + 18.0))) * (fRec8[0] + -1.0);
+		fHbargraph0 = FAUSTFLOAT(-fRec4[0]);
 		fRec2[0] = fTemp0 * std::pow(1e+01, 0.05 * fRec3[0]) * std::pow(1e+01, 0.05 * fRec4[0]);
 		double fTemp16 = 0.03 * fRec1[0] + 1.0;
 		double fTemp17 = fRec2[0] * fTemp16;
 		fVec2[0] = fTemp17;
 		fRec9[0] = fSlow7 * fTemp3 + fConst1 * fTemp2 * fRec9[1];
-		output0[i0] = static_cast<FAUSTFLOAT>(fTemp1 + 0.01 * fRec0[0] * ((0.5 * (1.0 - 0.01 * fRec1[0]) * (fRec2[0] + fRec2[1]) + 0.01 * (fRec1[0] * (fTemp17 + fVec2[1]) / (fTemp16 * (std::sqrt(mydsp_faustpower2_f(fRec2[0]) * mydsp_faustpower2_f(fTemp16) + 1.0) + std::sqrt(mydsp_faustpower2_f(fVec2[1]) + 1.0))))) * std::pow(1e+01, 0.05 * fRec9[0]) - fTemp1));
+		output0[i0] = FAUSTFLOAT(fTemp1 + 0.01 * fRec0[0] * ((0.5 * (1.0 - 0.01 * fRec1[0]) * (fRec2[0] + fRec2[1]) + 0.01 * (fRec1[0] * (fTemp17 + fVec2[1]) / (fTemp16 * (std::sqrt(mydsp_faustpower2_f(fRec2[0]) * mydsp_faustpower2_f(fTemp16) + 1.0) + std::sqrt(mydsp_faustpower2_f(fVec2[1]) + 1.0))))) * std::pow(1e+01, 0.05 * fRec9[0]) - fTemp1));
 		fVec0[1] = fVec0[0];
 		iVec1[1] = iVec1[0];
 		fRec0[1] = fRec0[0];
@@ -168,7 +170,9 @@ void always_inline Dsp::compute(int count, FAUSTFLOAT *input0, FAUSTFLOAT *outpu
 
 void __rt_func Dsp::compute_static(int count, FAUSTFLOAT *input0, FAUSTFLOAT *output0, PluginDef *p)
 {
-	static_cast<Dsp*>(p)->compute(count, input0, output0);
+    auto* dsp = static_cast<Dsp*>(p);
+    gx_dynamics::meter.process(gx_dynamics::Model::fet_compressor, count, dsp->fSampleRate,
+        input0, output0, dsp->fHbargraph0, [&] { dsp->compute(count, input0, output0); });
 }
 
 int Dsp::register_par(const ParamReg& reg)

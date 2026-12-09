@@ -1,11 +1,10 @@
 # Artemis drive and fuzz audition set
 
 All eleven effects have mono callbacks and independent per-instance state. Houston
-lists them in **Audition**, with generic artwork. Existing effect IDs and presets
-are retained. These are candidates for listening comparisons, not claims of
-hardware-calibrated pedal emulations.
+offers a selection in the Drive and Fuzz drawers. The catalogue names below
+identify the source models, including those used by older presets.
 
-| Houston name | Runtime prefix | Origin / controls |
+| Catalogue name | Runtime prefix | Origin / controls |
 | --- | --- | --- |
 | Tone Machine | `audition_tone_machine` | GxToneMachine preamp/tone networks and clipping table; Sustain, Tone, Level, Octave |
 | Super-Fuzz | `audition_super_fuzz` | GxSuperFuzz networks/table; Expander, Level, Full/Scooped Tone, Trim |
@@ -19,10 +18,9 @@ hardware-calibrated pedal emulations.
 | Yen Drive | `audition_yen` | BYOD Zendrive WDF core; Gain, Voice, Tone, Level (dB) |
 | OCD Drive | `audition_ocd` | Faust Fulltone OCD v2 idealised circuit; Drive, Tone, Level (dB), LP/HP |
 
-Muff's eight controls use two pages in Houston's generic focus view. Its ten
-voicings select **tone networks**, not complete models of ten different pedals.
-Mode labels live beside their numerical values in Houston's `Audition.json`.
-All parameter defaults/ranges/steps are checked against the actual C++ callbacks.
+Muff's ten voicings select tone networks. Saved Muff presets can still select
+their stages and voicing. Mode labels live beside their numerical values in
+Houston's `Drive.json` and `Fuzz.json`.
 
 ## Pinned upstream sources and licensing
 
@@ -107,6 +105,9 @@ runtime model downloads, external plugins, model file selection or MIDI.
 
 ## Runtime and validation
 
+The 9 December 2026 Artemis changes add quiet circuit switching to Flapjack
+and Harmonic Percolator and silence conditioned-model noise on Fuzz Machine.
+
 Native WDF, Muff and new transistor circuits run at twice the host rate. Their
 33-tap Blackman-windowed sinc converters use fixed storage and persistent sample
 clocks, including across 32-sample and uneven callbacks. A 2x round trip has
@@ -116,13 +117,16 @@ There is no added audio-block buffer and no dry parallel blend to misalign.
 
 Sample-rate setup preconditions circuit/neural state and saves a baseline.
 Scene clearing restores state without allocation or a long silent preroll.
-Percolator and Bias Fuzz recompute their bounded DC operating-point solve at
-reset using the current circuit controls, so a scene cannot restore capacitor
-voltages from the factory settings after changing its component values.
+Percolator prepares all six Mode and Clipping operating points at sample-rate
+setup. Flapjack prepares the capacitor and scattering-wave state for each Mode.
+Both fade down for 8 ms, restore the selected circuit at zero and fade back up.
+Bias Fuzz solves its DC operating point at reset using the current controls.
 WDF snapshots restore capacitor state and cached scattering waves without copying
 topology references. Instances do not share mutable histories. Native continuous
 controls use a 15 ms ramp; mode changes in Tone Machine, Muff, Tone King and Fuzz
-Machine crossfade. A 5 ms activation fade suppresses reset transients.
+Machine crossfade. Fuzz Machine attenuates model noise as its input envelope
+falls from −60 to −80 dBFS with a 50 ms release. A 5 ms activation fade
+suppresses reset transients.
 
 From Guitarix `trunk`:
 

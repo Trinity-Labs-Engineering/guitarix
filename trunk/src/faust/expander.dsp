@@ -49,5 +49,5 @@ envelop         = abs : max ~ (1.0/ma.SR) : rd.mean(2048); // : max(ba.db2linear
 
 process(x)	= (g(x)*x)
 with {
-	g	= env2(x) : expand : vmeter1 : ba.db2linear;
+	g	= env2(x) : expand : vmeter1 : (\(g).(attach(g,-g : hbargraph("dynamics_reduction_db",0,120)))) : ba.db2linear;
 };

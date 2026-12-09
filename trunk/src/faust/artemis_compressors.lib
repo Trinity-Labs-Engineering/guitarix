@@ -20,12 +20,14 @@ gain_computer(strength, threshold, knee, level) =
         0, (level-threshold+knee/2)^2 / (2*max(0.000001,knee)),
         level-threshold) : max(0) : *(-strength);
 
+meter(gain) = attach(gain, -gain : hbargraph("dynamics_reduction_db",0,120));
+
 level_db = abs : max(1e-12) : ba.linear2db;
 ar(attack, release) = si.onePoleSwitching(max(1/ma.SR,attack), max(1/ma.SR,release));
 
 // Feed-forward peak detection with gain-domain ballistics. Smoothing the
 // reduction after the knee also smooths threshold/ratio automation.
-studio(ratio, threshold, knee, attack, release, x) = x * ba.db2linear(gain)
+studio(ratio, threshold, knee, attack, release, x) = x * ba.db2linear(meter(gain))
 with {
     gain = x : level_db : gain_computer(1-1/ratio,threshold,knee) : ar(release,attack);
 };
@@ -37,7 +39,7 @@ with {
 // stable and preserve approximately the requested closed-loop attack/release.
 fet(ratio, attack, release) = loop ~ _
 with {
-    loop(previous,x) = x * ba.db2linear(gain)
+    loop(previous,x) = x * ba.db2linear(meter(gain))
     with {
         gain = previous : abs : ar(attack*ratio,release*ratio) : level_db
             // Keep the input-referred knee near 3 dB as feedback ratio rises.
@@ -49,7 +51,7 @@ with {
 // Optical-cell-inspired fast response and slow charge storage. A brief peak
 // scarcely charges the slow branch; sustained reduction leaves a longer tail.
 // Recovery scales both releases without resetting either envelope.
-opto(ratio, threshold, recovery, x) = x * ba.db2linear(-reduction)
+opto(ratio, threshold, recovery, x) = x * ba.db2linear(meter(-reduction))
 with {
     demand = x : abs : si.smooth(ba.tau2pole(0.005)) : level_db
         : gain_computer(1-1/ratio,threshold,6) : *(-1);

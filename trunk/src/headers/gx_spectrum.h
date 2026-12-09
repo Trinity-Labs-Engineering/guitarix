@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
+#include "gx_dynamics_meter.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -132,6 +133,28 @@ public:
     }
 };
 
+inline gx_dynamics::Model dynamics_request(const std::string& request) {
+    using Model = gx_dynamics::Model;
+    for (const auto& [name, model] : {std::pair{"compressor", Model::compressor},
+             {"expander", Model::expander}, {"studio_compressor", Model::studio_compressor},
+             {"fet_compressor", Model::fet_compressor}, {"opto_compressor", Model::opto_compressor}}) {
+        if (request.starts_with(std::string("GET /dynamics/") + name + " ")) return model;
+    }
+    return Model::none;
+}
+
+inline std::string dynamics_frame(const gx_dynamics::Block& b, unsigned sequence) {
+    auto db = [](float peak) { return std::max(-96.f, 20.f * std::log10(std::max(1.e-12f, peak))); };
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << "{\"version\":2,\"source\":\"guitarix\",\"sequence\":" << sequence
+        << ",\"active\":" << (b.count ? "true" : "false")
+        << ",\"sample_rate\":" << b.rate << ",\"block_samples\":" << b.count
+        << ",\"input_level_db\":" << db(b.input) << ",\"output_level_db\":" << db(b.output)
+        << ",\"gain_reduction_db\":" << b.reduction << "}";
+    return out.str();
+}
+
 class Server {
     Capture capture;
     std::atomic<bool> stopping{false};
@@ -143,10 +166,15 @@ class Server {
         auto last_request = Clock::now() - std::chrono::seconds(3);
         auto last_frame = last_request;
         auto last_audio = last_request;
+        auto last_dynamics_request = last_request;
+        unsigned dynamics_sequence = 0;
         bool silent = true;
         std::string cached = analyzer.frame();
         while (!stopping.load(std::memory_order_relaxed)) {
             const auto now = Clock::now();
+            if (now - last_dynamics_request > std::chrono::milliseconds(250) &&
+                gx_dynamics::meter.selected.exchange(gx_dynamics::Model::none, std::memory_order_relaxed) != gx_dynamics::Model::none)
+                gx_dynamics::meter.drain(gx_dynamics::Model::none);
             capture.enabled.store(now - last_request < std::chrono::seconds(2), std::memory_order_relaxed);
             const unsigned received = capture.drain([&](float l, float r, unsigned rate) { analyzer.push(l, r, rate); });
             if (received) { last_audio = now; silent = false; }
@@ -167,8 +195,17 @@ class Server {
             const bool spectrum = bytes > 0 && std::string(request).find("GET /spectrum ") == 0;
             const bool health = bytes > 0 && std::string(request).find("GET /health ") == 0;
             if (spectrum) last_request = Clock::now();
-            const std::string body = spectrum ? cached : health ? "{\"ok\":true,\"service\":\"guitarix-spectrum\"}" : "{}";
-            const std::string response = std::string("HTTP/1.1 ") + (spectrum || health ? "200 OK" : "404 Not Found")
+            const auto model = dynamics_request(request);
+            const bool dynamics = model != gx_dynamics::Model::none;
+            std::string frame;
+            if (dynamics) {
+                if (gx_dynamics::meter.selected.exchange(model, std::memory_order_relaxed) != model)
+                    gx_dynamics::meter.drain(gx_dynamics::Model::none);
+                last_dynamics_request = Clock::now();
+                frame = dynamics_frame(gx_dynamics::meter.drain(model), ++dynamics_sequence);
+            }
+            const std::string body = dynamics ? frame : spectrum ? cached : health ? "{\"ok\":true,\"service\":\"guitarix-spectrum\"}" : "{}";
+            const std::string response = std::string("HTTP/1.1 ") + (spectrum || dynamics || health ? "200 OK" : "404 Not Found")
                 + "\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: "
                 + std::to_string(body.size()) + "\r\n\r\n" + body;
             size_t sent = 0;

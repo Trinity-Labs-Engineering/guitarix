@@ -24,6 +24,7 @@
  * --------------------------------------------------------------------------
  */
 
+#include "gx_dynamics_meter.h"
 #include "engine.h"     // NOLINT
 
 namespace gx_engine {
@@ -529,10 +530,12 @@ void __rt_func MonoModuleChain::process(int count, float *input, float *output) 
 	}
 	if (p->owner && !p->owner->get_rt_on_off()) {
 	    if (p->plugin->flags & PGNI_RESIDENT_TRACK_BYPASS) {
+		gx_dynamics::tracking_bypassed_audio = true;
 		memcpy(resident_bypass_output, output, count*sizeof(float));
 		p->func(
 		    count, resident_bypass_output, resident_bypass_output,
 		    p->plugin);
+		gx_dynamics::tracking_bypassed_audio = false;
 	    }
 	    continue;
 	}

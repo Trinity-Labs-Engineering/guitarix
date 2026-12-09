@@ -158,7 +158,34 @@ static void test_sinc_history_wrap() {
     assert(at_wrap.at(0) == 0);
 }
 
+// Turn the actual controls between callbacks. Resetting the processor after
+// every edit would hide the capacitor/bias transients this test exercises.
+void check_silent_controls() {
+    for (int index : {3, 4, 8}) {
+        auto* p = factories[index]();
+        prepare(p,48000);
+        const std::vector<float> silence(8192);
+        render(p,silence);
+        for (const auto& [id,c] : controls) {
+            if (!id.ends_with(".mode") && !id.ends_with(".version") &&
+                !id.ends_with(".clipping") && !id.ends_with(".fuzz")) continue;
+            for (float value : {c.low, c.high, c.low, c.low+1, c.high}) {
+                *c.value = value;
+                auto y = render(p,silence);
+                const float peak = std::abs(*std::max_element(y.begin(),y.end(),
+                    [](float a,float b){return std::abs(a)<std::abs(b);}));
+                if (peak > 0.001f) {
+                    std::cerr << id << " produced " << peak << " at zero input\n";
+                    std::abort();
+                }
+            }
+        }
+        p->delete_instance(p);
+    }
+}
+
 int main(int argc,char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--silent-controls") { check_silent_controls(); return 0; }
     test_sinc_history_wrap();
     if (argc > 1 && std::string(argv[1]) == "--mouse-startup") {
         check_mouse_startup();
@@ -198,5 +225,5 @@ int main(int argc,char** argv) {
         }
         p->delete_instance(p);
     }
-    if(!metadata && !probe)check_character();
+    if(!metadata && !probe) { check_character(); check_silent_controls(); }
 }

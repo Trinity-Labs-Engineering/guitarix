@@ -145,36 +145,72 @@ public:
 
 class Flapjack {
     FlapjackWDF wdf;
-    std::array<double,20> initialWaves{};
-    decltype(std::make_tuple(wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9)) initial{wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9};
+    using Caps = decltype(std::make_tuple(wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9));
+    struct Bias {
+        Caps caps;
+        std::array<double,20> waves;
+        double offset;
+    };
+    Bias initial[3];
     RateBridge bridge;
     OnePole dc;
-    Params last{};
-    double fs=96000, level=1, offset=0;
-    int mode=1;
-public:
-    void configure(const Params& p) {
-        mode=int(p[4]);
-        if(p[0]!=last[0]||p[1]!=last[1]||p[2]!=last[2]||p[4]!=last[4]) {
-            double drive=p[0]*(mode==2?0.9:1);
-            wdf.setParams((1-drive)*(1-drive),std::clamp(p[1],0.001,0.999),p[2]); last=p;
+    ModeTransition mode;
+    Params controls{}, last{};
+    double level=1;
+
+    void applyControls() {
+        if (controls[0]!=last[0] || controls[1]!=last[1] || controls[2]!=last[2] || mode.current!=last[4]) {
+            const double drive=controls[0]*(mode.current==2 ? 0.9 : 1);
+            wdf.setParams((1-drive)*(1-drive),std::clamp(controls[1],0.001,0.999),controls[2]);
+            last=controls;
+            last[4]=mode.current;
         }
-        level=-db(-12+(mode==0?3:mode==1?4.5:5.5))*db(p[3]);
+        level=-db(-12+(mode.current==0 ? 3 : mode.current==1 ? 4.5 : 5.5))*db(controls[3]);
     }
     double circuit(double x) {
-        if(mode==0)return wdf.processSample<FlapjackClipMode::HardClip>(x);
-        if(mode==1)return wdf.processSample<FlapjackClipMode::AlgSigmoid>(x);
+        if(mode.current==0)return wdf.processSample<FlapjackClipMode::HardClip>(x);
+        if(mode.current==1)return wdf.processSample<FlapjackClipMode::AlgSigmoid>(x);
         return wdf.processSample<FlapjackClipMode::LightFold>(x);
     }
+    void restore(int index) {
+        const Bias& bias=initial[index];
+        std::tie(wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9)=bias.caps;
+        last.fill(-1);
+        applyControls();
+        wdf.R.restoreWaves(bias.waves);
+        bridge.reset();
+        dc.reset();
+    }
+public:
+    Flapjack() : initial{{caps(),{},0}, {caps(),{},0}, {caps(),{},0}} {}
+    Caps caps() const { return {wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9}; }
+    void configure(const Params& p) {
+        controls=p;
+        mode.target=int(p[4]);
+        applyControls();
+    }
     void prepare(double rate,const Params& p) {
-        fs=2*rate; bridge.prepare(rate,fs); wdf.prepare(fs);last.fill(-1);configure(p);dc.highpass(20,fs);
-        for(int i=0;i<20000;++i)offset=circuit(0);
-        initial=std::make_tuple(wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9);initialWaves=wdf.R.saveWaves();reset();
+        const double fs=2*rate;
+        bridge.prepare(rate,fs);
+        dc.highpass(20,fs);
+        controls=p;
+        mode.prepare(rate);
+        for (int i=0;i<3;++i) {
+            mode.reset(i);
+            wdf.prepare(fs);
+            last.fill(-1);
+            applyControls();
+            double offset=0;
+            for(int j=0;j<20000;++j)offset=circuit(0);
+            initial[i]={caps(),wdf.R.saveWaves(),offset};
+        }
+        mode.target=int(p[4]);
+        reset();
     }
-    void reset() {
-        std::tie(wdf.Vin_C1,wdf.C2,wdf.C6,wdf.C7,wdf.C8_C9)=initial;
-        wdf.R.restoreWaves(initialWaves);bridge.reset();dc.reset();last.fill(-1);
+    void reset() { mode.reset(mode.target); restore(mode.current); }
+    double tick(double x) {
+        mode.advance([this](int next){restore(next);});
+        return mode.gain*level*bridge.tick(x,[this](double v){return dc.tick(circuit(v)-initial[mode.current].offset);});
     }
-    double tick(double x) {return level*bridge.tick(x,[this](double v){return dc.tick(circuit(v)-offset);});}
 };
 } // namespace audition

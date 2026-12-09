@@ -7,7 +7,7 @@ declare name "Ruiner";
 declare category "Fuzz";
 declare shortname "Ruiner";
 declare description "Devi Ever Dark Boost";
-declare drywetbox "true";
+declare drywetbox "smooth";
 declare samplerate "96000";
 
 import("stdfaust.lib");

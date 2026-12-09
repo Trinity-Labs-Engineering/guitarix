@@ -128,6 +128,26 @@ public:
     }
 };
 
+// Retune a discrete circuit at the bottom of a short ramp. A second switch
+// during either ramp can reverse it without jumping in level.
+struct ModeTransition {
+    int current = 0, target = 0;
+    double gain = 1, step = 1;
+    void prepare(double rate) { step = 1.0 / (0.008 * rate); }
+    void reset(int mode) { current = target = mode; gain = 1; }
+    template<class Switch> void advance(Switch change) {
+        if (current == target) {
+            gain = std::min(1.0, gain + step);
+        } else {
+            gain = std::max(0.0, gain - step);
+            if (gain == 0) {
+                current = target;
+                change(current);
+            }
+        }
+    }
+};
+
 struct Control {
     const char* id;
     const char* name;
