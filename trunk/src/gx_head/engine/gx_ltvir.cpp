@@ -85,7 +85,7 @@ class Rack final : public PluginDef, public sigc::trackable {
     if (state && count == int(state->q)) {
       const float position = seek.exchange(-1);
       if (position >= 0)
-        state->player.reset_phase(position);
+        state->player.seek_phase(position);
       const bool hold = frozen.load();
       const float speed = hold ? 0 : rate.load();
       const float wet = mix.load();
