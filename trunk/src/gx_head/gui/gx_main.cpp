@@ -951,7 +951,14 @@ static void mainProg(int argc, char *argv[]) {
     theme.init(nullptr);
 }
 
+#ifdef HAVE_LTVIR_PLAYER
+#include "gx_ltvir.h"
+#endif
 int main(int argc, char *argv[]) {
+#ifdef HAVE_LTVIR_PLAYER
+    if (argc > 1 && std::string(argv[1]) == "--ltvir-render")
+        return gx_engine::ltvir_render(argc, argv);
+#endif
     // This is a hack. If we start qjackctl, we want to make sure it scale
     // automatically for HiDPI displays.
     // Note: we don't change then environment if it is already set to *any* value.

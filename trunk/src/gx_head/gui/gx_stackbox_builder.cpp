@@ -1049,6 +1049,20 @@ void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, c
     auto sw = new Gxw::Switch(sw_type);
     sw->set_name("effect_on_off");
     sw->show();
+#ifdef HAVE_LTVIR_PLAYER
+    if (idf == "ltvir.bank" || idf == "ltvir_st.bank") {
+        sw->set_tooltip_text("Select a .vir bank directory");
+        sw->signal_toggled().connect([host = &machine, sw, idf]() {
+            if (!sw->get_active()) return;
+            Gtk::FileChooserDialog dialog("Select LTVIR bank", Gtk::FILE_CHOOSER_ACTION_SELECT_FOLDER);
+            dialog.add_button(Gtk::Stock::CANCEL, Gtk::RESPONSE_CANCEL);
+            dialog.add_button(Gtk::Stock::OPEN, Gtk::RESPONSE_OK);
+            if (dialog.run() == Gtk::RESPONSE_OK)
+                host->set_parameter_value(idf, dialog.get_filename());
+            sw->set_active(false);
+        });
+    } else
+#endif
     if (idf.find("dubber.") != std::string::npos) select_looper_file(sw, machine, idf);
     else if (idf.find("nam.") != std::string::npos) select_nam_file(sw, machine, idf);
     else if (idf.find("rtneural.") != std::string::npos) select_rtneural_file(sw, machine, idf);

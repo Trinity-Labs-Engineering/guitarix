@@ -24,7 +24,14 @@ def options(opt):
         '--jack-session', action='store_const', default=False, const=True,
         help=('Try to build with jack session support  [Default: no]'))
 
+    guitarix_prog.add_option('--ltvir', action='store_true', default=False,
+                            help='Build the periodic IR-bank rack modules (system zita v4 and ltvir.pc)')
+
 def configure(conf):
+    if Options.options.ltvir:
+        conf.check_cfg(package='ltvir', args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
+        conf.define('HAVE_LTVIR_PLAYER', 1)
+        conf.env.LTVIR_PLAYER = True
     if not Options.options.no_avahi:
         conf.check_cfg(package='avahi-gobject', args='--cflags --libs', uselib_store='AVAHI_GOBJECT', mandatory=1)
         conf.check_cfg(package='avahi-glib', args='--cflags --libs', uselib_store='AVAHI_GLIB', mandatory=1)
@@ -217,6 +224,9 @@ def build(bld):
         uselib.append('BLUEZ')
     if bld.env.HAVE_PLUGINLIB:
         uselib += ["plugins"]
+    if bld.env.LTVIR_PLAYER:
+        sources += ['engine/gx_ltvir.cpp', 'engine/gx_ltvir_backend.cpp']
+        uselib += ['LTVIR']
     uselib += ['gxwmm']
     uselib += ['libnam']
     uselib += ['librtneural']

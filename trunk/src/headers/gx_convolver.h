@@ -164,6 +164,7 @@ public:
     GxSimpleConvolver(gx_resample::BufferResampler& resamp_)
 	: GxConvolverBase(), resamp(resamp_) {}
     bool configure(int count, float *impresp, unsigned int imprate);
+    bool configure(int count, float *impresp, unsigned int imprate, unsigned int maxpart);
     bool update(int count, float *impresp, unsigned int imprate);
     bool compute(int count, float* input, float *output);
     bool compute(int count, float* buffer) {

@@ -686,6 +686,10 @@ public:
 };
 
 bool GxSimpleConvolver::configure(int count, float *impresp, unsigned int imprate) {
+    return configure(count, impresp, imprate, Convproc::MAXPART);
+}
+
+bool GxSimpleConvolver::configure(int count, float *impresp, unsigned int imprate, unsigned int maxpart) {
     CheckResample r(resamp);
     impresp = r.resample(&count, impresp, imprate, samplerate);
     if (!impresp) {
@@ -698,13 +702,13 @@ bool GxSimpleConvolver::configure(int count, float *impresp, unsigned int imprat
     }
 #if ZITA_CONVOLVER_VERSION == 4
         if (Convproc::configure(1, 1, count, buffersize,
-                                bufsize, Convproc::MAXPART,0.0)) {
+                                bufsize, maxpart,0.0)) {
             gx_print_error("convolver", "error in Convproc::configure");
             return false;
         }        
 #else 
         if (Convproc::configure(1, 1, count, buffersize,
-                                bufsize, Convproc::MAXPART)) {
+                                bufsize, maxpart)) {
             gx_print_error("convolver", "error in Convproc::configure");
             return false;
         }
