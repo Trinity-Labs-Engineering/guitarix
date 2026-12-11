@@ -29,7 +29,7 @@ def options(opt):
 
 def configure(conf):
     if Options.options.ltvir:
-        conf.check_cfg(package='ltvir', args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
+        conf.check_cfg(package=['ltvir >= 0.2.0'], args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
         conf.define('HAVE_LTVIR_PLAYER', 1)
         conf.env.LTVIR_PLAYER = True
     if not Options.options.no_avahi:

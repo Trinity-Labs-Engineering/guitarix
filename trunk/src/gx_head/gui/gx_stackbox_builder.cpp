@@ -1,3 +1,4 @@
+#include <iomanip>
 #include <gxw/GxControlParameter.h>
 #include "guitarix.h"        // NOLINT
 
@@ -1046,23 +1047,46 @@ void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, c
     //if (!machine.get_jack()) {
    //     return;
    // }
-    auto sw = new Gxw::Switch(sw_type);
-    sw->set_name("effect_on_off");
-    sw->show();
 #ifdef HAVE_LTVIR_PLAYER
     if (idf == "ltvir.bank" || idf == "ltvir_st.bank") {
-        sw->set_tooltip_text("Select a .vir bank directory");
-        sw->signal_toggled().connect([host = &machine, sw, idf]() {
-            if (!sw->get_active()) return;
+        auto row = new Gtk::HBox(false, 6);
+        auto bank = Gtk::manage(new Gtk::Button());
+        auto hz = Gtk::manage(new Gtk::Label());
+        auto &path = machine.get_parameter(idf).getString();
+        auto &speed = machine.get_parameter(idf.substr(0, idf.size()-4) + "hz").getFloat();
+        auto show_bank = [bank](const Glib::ustring& name) {
+            bank->set_label(name.empty() ? "Choose bank…" : Glib::path_get_basename(name));
+        };
+        auto show_hz = [hz](float value) {
+            hz->set_text(Glib::ustring::format(std::fixed, std::setprecision(3), value) + " Hz");
+        };
+        show_bank(path.get_value());
+        show_hz(speed.get_value());
+        path.signal_changed().connect(sigc::track_obj(show_bank, *bank));
+        speed.signal_changed_float().connect(sigc::track_obj(show_hz, *hz));
+        bank->set_tooltip_text("Choose a .vir bank directory");
+        bank->signal_clicked().connect([host = &machine, bank, idf]() {
             Gtk::FileChooserDialog dialog("Select LTVIR bank", Gtk::FILE_CHOOSER_ACTION_SELECT_FOLDER);
+            if (auto window = dynamic_cast<Gtk::Window*>(bank->get_toplevel()))
+                dialog.set_transient_for(*window);
+            const auto current = host->get_parameter_value<std::string>(idf);
+            if (!current.empty())
+                dialog.set_current_folder(Glib::path_get_dirname(current));
             dialog.add_button(Gtk::Stock::CANCEL, Gtk::RESPONSE_CANCEL);
             dialog.add_button(Gtk::Stock::OPEN, Gtk::RESPONSE_OK);
             if (dialog.run() == Gtk::RESPONSE_OK)
                 host->set_parameter_value(idf, dialog.get_filename());
-            sw->set_active(false);
         });
-    } else
+        row->pack_start(*bank, Gtk::PACK_SHRINK);
+        row->pack_start(*hz, Gtk::PACK_SHRINK);
+        row->show_all();
+        addwidget(row);
+        return;
+    }
 #endif
+    auto sw = new Gxw::Switch(sw_type);
+    sw->set_name("effect_on_off");
+    sw->show();
     if (idf.find("dubber.") != std::string::npos) select_looper_file(sw, machine, idf);
     else if (idf.find("nam.") != std::string::npos) select_nam_file(sw, machine, idf);
     else if (idf.find("rtneural.") != std::string::npos) select_rtneural_file(sw, machine, idf);
@@ -1081,6 +1105,20 @@ void StackBoxBuilder::create_v_switch(const char *sw_type, const std::string& id
     if (!p) {
         return;
     }
+#ifdef HAVE_LTVIR_PLAYER
+    if (id == "ltvir.tap" || id == "ltvir_st.tap" ||
+        id == "ltvir.reset" || id == "ltvir_st.reset") {
+        auto button = new Gtk::Button(label);
+        button->set_tooltip_text(p->l_desc());
+        button->signal_clicked().connect([host = &machine, id]() {
+            host->set_parameter_value(id, true);
+            host->set_parameter_value(id, false);
+        });
+        button->show();
+        addwidget(button);
+        return;
+    }
+#endif
     auto sw = new UiVSwitchWithCaption(sw_type, *p, label);
     sw->get_regler()->set_name("effect_on_off");
     if (next_flags & UI_LABEL_INVERSE) {

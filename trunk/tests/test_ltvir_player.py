@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run the branch's own headless WAV entry point against the v0 reference."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,12 @@ from vir.player_ref import render
 
 def test_fork_players(tmp_path: Path) -> None:
     """Cross the zita output limit with distinct matrix routes, tail and wraparound."""
-    binary = Path(__file__).resolve().parents[1] / "build/src/gx_head/guitarix"
+    binary = Path(
+        os.getenv(
+            "LTVIR_TEST_BINARY",
+            Path(__file__).resolve().parents[1] / "build/src/gx_head/guitarix",
+        )
+    )
     rng = np.random.default_rng(1306)
     path = tmp_path / "matrix.vir"
     write_vir(path, Bank(rng.normal(0, 0.01, (35, 4, 391)), 48000, 601.25, "matrix"))

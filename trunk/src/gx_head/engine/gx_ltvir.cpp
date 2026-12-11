@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "gx_ltvir.h"
 #include "engine.h"
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <mutex>
 #include <thread>
 
@@ -10,6 +13,8 @@ namespace {
 struct Prepared {
   unsigned q;
   ltvir::Player player;
+  float previous_rate = 1, previous_mix = 1;
+  bool first = true;
   Prepared(const ltvir::Bank &b, unsigned frames, bool grouped)
       : q(frames), player(b, q, ltvir_backend(b, q, grouped)) {}
 };
@@ -19,10 +24,15 @@ class Rack final : public PluginDef, public sigc::trackable {
   const unsigned channels;
   Glib::ustring path;
   float rate_control = 1, mix_control = 1;
-  bool grouped_control = false, reset_control = false;
+  float position_control = 0, hz_display = 0;
+  float beats_per_cycle = 4;
+  bool grouped_control = true, reset_control = false;
+  bool freeze_control = false, tap_control = false;
   std::atomic<float> rate{1}, mix{1};
-  std::atomic<unsigned> reset_requests{0};
-  unsigned seen_reset = 0, fs = 0, q = 0;
+  std::atomic<bool> frozen{false};
+  std::atomic<float> seek{-1}, captured_hz{0};
+  std::chrono::steady_clock::time_point last_tap{};
+  unsigned fs = 0, q = 0;
   bool active = false;
   std::mutex control;
   std::unique_ptr<Prepared> owned;
@@ -41,6 +51,7 @@ class Rack final : public PluginDef, public sigc::trackable {
   }
   void prepare() {
     if (!active || !fs || !q || path.empty()) {
+      captured_hz.store(0);
       publish(nullptr);
       return;
     }
@@ -50,7 +61,9 @@ class Rack final : public PluginDef, public sigc::trackable {
         throw std::runtime_error(
             "Bank rate or channel count disagrees with rack");
       publish(std::make_unique<Prepared>(b, q, grouped_control));
+      captured_hz.store(b.fs / b.period);
     } catch (const std::exception &e) {
+      captured_hz.store(0);
       gx_print_error(id, e.what());
       publish(nullptr);
     }
@@ -67,22 +80,47 @@ class Rack final : public PluginDef, public sigc::trackable {
   void audio(int count, float *const in[], float *const out[]) noexcept {
     reading.store(true);
     auto *state = current.load();
-    const auto request = reset_requests.load(std::memory_order_relaxed);
+
     bool ok = false;
     if (state && count == int(state->q)) {
-      if (request != seen_reset)
-        state->player.reset_phase();
+      const float position = seek.exchange(-1);
+      if (position >= 0)
+        state->player.reset_phase(position);
+      const bool hold = frozen.load();
+      const float speed = hold ? 0 : rate.load();
+      const float wet = mix.load();
       const float *inputs[] = {in[0], channels == 2 ? in[1] : nullptr};
-      ok = state->player.process(inputs, out,
-                                 rate.load(std::memory_order_relaxed),
-                                 mix.load(std::memory_order_relaxed));
+      ok = state->player.process_ramp(
+          inputs, out, state->first || hold ? speed : state->previous_rate,
+          speed, state->first ? wet : state->previous_mix, wet);
+      state->previous_rate = speed;
+      state->previous_mix = wet;
+      state->first = false;
     }
-    seen_reset = request;
     reading.store(false);
     if (!ok)
       for (unsigned c = 0; c < channels; ++c)
         if (in[c] != out[c])
           std::copy_n(in[c], count, out[c]);
+  }
+  bool refresh_display() {
+    params[key("hz")].getFloat().set(
+        frozen.load() ? 0 : captured_hz.load() * rate.load());
+    return true;
+  }
+  void tap(bool pressed) {
+    if (!pressed)
+      return;
+    const auto now = std::chrono::steady_clock::now();
+    const double seconds =
+        std::chrono::duration<double>(now - last_tap).count();
+    last_tap = now;
+    const double hz = captured_hz.load();
+    if (hz > 0 && seconds >= 0.12 && seconds <= 5) {
+      const double multiple =
+          1.0 / (seconds * std::round(beats_per_cycle) * hz);
+      params[key("rate")].getFloat().set(std::clamp(multiple, 0.0, 4.0));
+    }
   }
   int controls(const ParamReg &reg) {
     params.reg_preset_string(key("bank"), "Bank directory", &path, "", true)
@@ -94,9 +132,32 @@ class Rack final : public PluginDef, public sigc::trackable {
     reg.registerFloatVar(key("mix").c_str(), "Mix", "S", "Wet fraction",
                          &mix_control, 1, 0, 1, 0.01, nullptr);
     reg.registerBoolVar(key("grouped").c_str(), "Grouped outputs", "BN",
-                        "Use prototype B", &grouped_control, false);
+                        "Use prototype B", &grouped_control, true);
     reg.registerBoolVar(key("reset").c_str(), "Reset phase", "Bs",
                         "Reset on rising edge", &reset_control, false);
+    reg.registerBoolVar(key("freeze").c_str(), "Freeze", "B",
+                        "Hold the current phase", &freeze_control, false);
+    reg.registerBoolVar(
+        key("tap").c_str(), "Tap", "Bs",
+        "Tap successive beats to set the modulation rate (up to 4x)",
+        &tap_control, false);
+    reg.registerFloatVar(key("beats").c_str(), "Beats per cycle", "S",
+                         "Number of tapped beats per complete sweep",
+                         &beats_per_cycle, 4, 1, 16, 1, nullptr);
+    reg.registerFloatVar(key("phase_position").c_str(), "Position", "Ss",
+                         "Seek to this position in the cycle (0 to 1)",
+                         &position_control, 0, 0, 1, 0.001, nullptr);
+    reg.registerFloatVar(key("hz").c_str(), "Speed in Hz", "SO",
+                         "Current modulation cycles per second", &hz_display, 0,
+                         0, 192000, 0.001, nullptr);
+    params[key("freeze")].signal_changed_bool().connect(
+        [this](bool v) { frozen.store(v); });
+    params[key("phase_position")].signal_changed_float().connect(
+        [this](float v) { seek.store(v); });
+    params[key("tap")].signal_changed_bool().connect(
+        sigc::mem_fun(*this, &Rack::tap));
+    Glib::signal_timeout().connect(sigc::mem_fun(*this, &Rack::refresh_display),
+                                   100);
     params[key("rate")].signal_changed_float().connect(
         [this](float v) { rate.store(v); });
     params[key("mix")].signal_changed_float().connect(
@@ -104,8 +165,10 @@ class Rack final : public PluginDef, public sigc::trackable {
     params[key("grouped")].signal_changed_bool().connect(
         [this](bool) { reload(); });
     params[key("reset")].signal_changed_bool().connect([this](bool v) {
-      if (v)
-        ++reset_requests;
+      if (v) {
+        params[key("phase_position")].getFloat().set(0);
+        seek.store(0);
+      }
     });
     return 0;
   }
@@ -155,12 +218,23 @@ public:
       if (!(form & UI_FORM_STACK))
         return -1;
       auto &r = *static_cast<Rack *>(b.plugin);
-      b.openHorizontalBox("");
+      b.openTabBox("");
+      b.openVerticalBox("Play");
       b.create_fload_switch(sw_button, nullptr, r.key("bank").c_str());
-      b.create_small_rackknob(r.key("rate").c_str(), "Rate");
+      b.openHorizontalBox("");
+      b.set_next_flags(UI_NUM_SHOW_ALWAYS);
+      b.create_small_rackknob(r.key("rate").c_str(), "Rate ×");
       b.create_small_rackknob(r.key("mix").c_str(), "Mix");
-      b.create_switch(sw_switch, r.key("grouped").c_str(), "Grouped");
+      b.create_switch(sw_pbutton, r.key("tap").c_str(), "Tap");
+      b.create_switch(sw_switch, r.key("freeze").c_str(), "Freeze");
+      b.create_small_rackknob(r.key("phase_position").c_str(), "Position");
       b.create_switch(sw_pbutton, r.key("reset").c_str(), "Reset phase");
+      b.closeBox();
+      b.closeBox();
+      b.openHorizontalBox("Advanced");
+      b.create_spin_value(r.key("beats").c_str(), "Beats/cycle");
+      b.create_switch(sw_switch, r.key("grouped").c_str(), "Grouped (B)");
+      b.closeBox();
       b.closeBox();
       return 0;
     };
