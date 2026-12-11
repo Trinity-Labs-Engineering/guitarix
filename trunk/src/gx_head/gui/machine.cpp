@@ -38,8 +38,10 @@
 
 #if !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(_WINDOWS)
 void set_memory_allocation() {
-    if (mlockall(MCL_CURRENT | MCL_FUTURE))
-        gx_print_error("system init", "mlockall failed:");
+    if (mlockall(MCL_CURRENT | MCL_FUTURE)) {
+        // lock_rt_memory also attempts the smaller RT code/data regions.
+        gx_print_warning("system init", boost::format(_("Could not lock all process memory: %1%")) % strerror(errno));
+    }
     // Keep real-time pages locked, but retain libc's normal mmap/trim policy.
     // Model preparation and DSP activation run on the control thread; their
     // large temporary allocations and released resident buffers must be able
