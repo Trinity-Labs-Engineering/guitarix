@@ -236,6 +236,7 @@ def build(bld):
         uselib += ["plugins"]
     if bld.env.NM2_PLAYER:
         uselib += ['NM2']
+        sources.append('gui/gx_capture_dialog.cpp')
     if bld.env.LTVIR_PLAYER:
         rack_sources = ['engine/gx_ltvir.cpp', 'engine/gx_ltvir_backend.cpp']
         sources += rack_sources

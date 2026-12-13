@@ -174,6 +174,9 @@ private:
     volatile int sequencer_pos;
 public:
     using GxSettingsBase::banks;
+#ifdef HAVE_NM2_PLAYER
+    void write_capture_preset(gx_system::JsonWriter& writer) { preset_io.write_preset(writer); }
+#endif
     GxSettings(gx_system::CmdlineOptions& opt, gx_jack::GxJack& jack, gx_engine::ConvolverAdapter& cvr,
 	       gx_engine::MidiStandardControllers& mstdctr, gx_engine::MidiControllerList& mctrl,
 	       gx_engine::ModuleSequencer& seq);

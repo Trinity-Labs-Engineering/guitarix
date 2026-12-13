@@ -269,6 +269,9 @@ private:
 public:
     GxMachine(gx_system::CmdlineOptions& options);
     virtual ~GxMachine();
+#ifdef HAVE_NM2_PLAYER
+    void write_capture_preset(gx_system::JsonWriter& writer) { settings.write_capture_preset(writer); }
+#endif
     virtual void set_state(GxEngineState state);
     virtual GxEngineState get_state();
     virtual void load_ladspalist(std::vector<std::string>& old_not_found, ladspa::LadspaPluginList& pluginlist);

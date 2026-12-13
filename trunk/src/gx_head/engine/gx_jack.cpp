@@ -35,6 +35,9 @@
 #endif
 #include "engine.h"           // NOLINT
 
+#ifdef HAVE_NM2_PLAYER
+#include "gx_capture_audio.h"
+#endif
 #ifdef HAVE_JACK_SESSION
 #include <dlfcn.h>
 #endif
@@ -1221,6 +1224,10 @@ int __rt_func GxJack::gx_jack_process(jack_nframes_t nframes, void *arg) {
         self.previous_split_gain = gain;
         input = self.mixed_input.data();
     }
+#ifdef HAVE_NM2_PLAYER
+    gx_capture::Transport::Access capture(gx_capture::transport());
+    if (capture.take) input = capture.take->send(jack_last_frame_time(self.client), nframes, input);
+#endif
     self.engine.mono_chain.process(nframes, input, obuf);
 
     if (self.bypass_insert && !self.single_client) {
@@ -1297,6 +1304,12 @@ int __rt_func GxJack::gx_jack_insert_process(jack_nframes_t nframes, void *arg) 
     } else {
         self.send_valid = false;
     }
+#ifdef HAVE_NM2_PLAYER
+    gx_capture::Transport::Access capture(gx_capture::transport());
+    if (capture.take)
+        capture.take->receive(jack_last_frame_time(self.single_client ? self.client : self.client_insert),
+            nframes, get_float_buf(self.ports.output1.port, nframes), get_float_buf(self.ports.output2.port, nframes));
+#endif
     self.spectrum.push(nframes, get_float_buf(self.ports.output1.port, nframes),
         get_float_buf(self.ports.output2.port, nframes), self.jack_sr.load(std::memory_order_relaxed));
     }

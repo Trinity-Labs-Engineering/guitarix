@@ -89,6 +89,11 @@ GxChild *GxChildProcs::find(string name) {
 
 #define EXIT_PGM_NOT_FOUND 127
 
+sigc::signal<void, pid_t, int>& signal_child_exit() {
+    static sigc::signal<void, pid_t, int> signal;
+    return signal;
+}
+
 void gx_sigchld_handler() {
     int status;
     pid_t pid = waitpid(-1, &status, WNOHANG);
@@ -104,6 +109,7 @@ void gx_sigchld_handler() {
         // process didn't terminate
         return;
     }
+    signal_child_exit().emit(pid, status);
     // child pid has terminated
     list<GxChild*>& cl = childprocs.children;
     GxChild *p = 0;

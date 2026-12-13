@@ -51,3 +51,16 @@ def test_nm2_render(tmp_path: Path) -> None:
     y, rate = sf.read(tmp_path / "out.wav")
     assert rate == 48000
     np.testing.assert_allclose(y, np.convolve(x, [0.5, -0.25])[: len(x)], atol=1e-7)
+
+
+def test_nm2_capture_transport(tmp_path: Path) -> None:
+    """Wrap JACK timestamps, finish a partial block, detect a gap and crossfade at the same cursor."""
+    tests = Path(__file__).resolve().parent
+    binary = tmp_path / "capture-transport"
+    subprocess.run(
+        [os.getenv("CXX", "c++"), "-std=c++17", "-O2", "-Wall", "-Werror",
+         "-I", str(tests.parent / "src/headers"), str(tests / "nm2_capture_fixture.cpp"),
+         "-o", str(binary)],
+        check=True,
+    )
+    subprocess.run([str(binary)], check=True)

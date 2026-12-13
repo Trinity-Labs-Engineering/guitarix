@@ -63,6 +63,7 @@ class GxChildProcs {
 };
 
 extern GxChildProcs childprocs;
+sigc::signal<void, pid_t, int>& signal_child_exit();
 void gx_sigchld_handler();
 
 
