@@ -435,6 +435,10 @@ void GxEngine::load_static_plugins() {
     pl.add(ltvir_plugin(false, get_param(), *this), PLUGIN_POS_RACK, PGN_GUI);
     pl.add(ltvir_plugin(true, get_param(), *this), PLUGIN_POS_RACK, PGN_GUI);
 #endif
+#ifdef HAVE_NM2_PLAYER
+    pl.add(ltvir_plugin(false, get_param(), *this, true), PLUGIN_POS_RACK, PGN_GUI);
+    pl.add(ltvir_plugin(true, get_param(), *this, true), PLUGIN_POS_RACK, PGN_GUI);
+#endif
     // * mono amp input position *
 
     pl.add(dcblocker::plugin(),                   PLUGIN_POS_START, PGN_MODE_NORMAL|PGN_MODE_BYPASS|PGN_MODE_MUTE);

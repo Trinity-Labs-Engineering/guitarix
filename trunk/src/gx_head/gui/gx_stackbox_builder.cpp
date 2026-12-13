@@ -1048,14 +1048,15 @@ void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, c
    //     return;
    // }
 #ifdef HAVE_LTVIR_PLAYER
-    if (idf == "ltvir.bank" || idf == "ltvir_st.bank") {
+    const bool nm2 = idf == "nm2.bank" || idf == "nm2_st.bank";
+    if (nm2 || idf == "ltvir.bank" || idf == "ltvir_st.bank") {
         auto row = new Gtk::HBox(false, 6);
         auto bank = Gtk::manage(new Gtk::Button());
         auto hz = Gtk::manage(new Gtk::Label());
         auto &path = machine.get_parameter(idf).getString();
         auto &speed = machine.get_parameter(idf.substr(0, idf.size()-4) + "hz").getFloat();
-        auto show_bank = [bank](const Glib::ustring& name) {
-            bank->set_label(name.empty() ? "Choose bank…" : Glib::path_get_basename(name));
+        auto show_bank = [bank, nm2](const Glib::ustring& name) {
+            bank->set_label(name.empty() ? (nm2 ? "Choose capture…" : "Choose bank…") : Glib::path_get_basename(name));
         };
         auto show_hz = [hz](float value) {
             hz->set_text(Glib::ustring::format(std::fixed, std::setprecision(3), value) + " Hz");
@@ -1064,14 +1065,27 @@ void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, c
         show_hz(speed.get_value());
         path.signal_changed().connect(sigc::track_obj(show_bank, *bank));
         speed.signal_changed_float().connect(sigc::track_obj(show_hz, *hz));
-        bank->set_tooltip_text("Choose a .vir bank directory");
-        bank->signal_clicked().connect([host = &machine, bank, idf]() {
-            Gtk::FileChooserDialog dialog("Select LTVIR bank", Gtk::FILE_CHOOSER_ACTION_SELECT_FOLDER);
+        bank->set_tooltip_text(nm2 ? "Select an .nm2 file or metadata.json inside a .vir bank"
+                                  : "Choose a .vir bank directory");
+        bank->signal_clicked().connect([host = &machine, bank, idf, nm2]() {
+            Gtk::FileChooserDialog dialog(nm2 ? "Select NM2 capture" : "Select LTVIR bank",
+                                          nm2 ? Gtk::FILE_CHOOSER_ACTION_OPEN : Gtk::FILE_CHOOSER_ACTION_SELECT_FOLDER);
             if (auto window = dynamic_cast<Gtk::Window*>(bank->get_toplevel()))
                 dialog.set_transient_for(*window);
             const auto current = host->get_parameter_value<std::string>(idf);
             if (!current.empty())
                 dialog.set_current_folder(Glib::path_get_dirname(current));
+            if (nm2) {
+                if (current.empty()) {
+                    if (const char* dir = g_getenv("NM2_CAPTURE_DIR"))
+                        dialog.set_current_folder(dir);
+                }
+                auto filter = Gtk::FileFilter::create();
+                filter->set_name("NM2 captures and LTVIR metadata");
+                filter->add_pattern("*.nm2");
+                filter->add_pattern("metadata.json");
+                dialog.add_filter(filter);
+            }
             dialog.add_button(Gtk::Stock::CANCEL, Gtk::RESPONSE_CANCEL);
             dialog.add_button(Gtk::Stock::OPEN, Gtk::RESPONSE_OK);
             if (dialog.run() == Gtk::RESPONSE_OK)
@@ -1106,7 +1120,8 @@ void StackBoxBuilder::create_v_switch(const char *sw_type, const std::string& id
         return;
     }
 #ifdef HAVE_LTVIR_PLAYER
-    if (id == "ltvir.tap" || id == "ltvir_st.tap" ||
+    if (id == "nm2.tap" || id == "nm2_st.tap" || id == "nm2.reset" || id == "nm2_st.reset" ||
+        id == "ltvir.tap" || id == "ltvir_st.tap" ||
         id == "ltvir.reset" || id == "ltvir_st.reset") {
         auto button = new Gtk::Button(label);
         button->set_tooltip_text(p->l_desc());

@@ -27,7 +27,16 @@ def options(opt):
     guitarix_prog.add_option('--ltvir', action='store_true', default=False,
                             help='Build the periodic IR-bank rack modules (system zita v4 and ltvir.pc)')
 
+    guitarix_prog.add_option('--nm2', action='store_true', default=False,
+                            help='Build NM2 Player mono/stereo capture racks (requires --ltvir and nm2-player.pc)')
+
 def configure(conf):
+    if Options.options.nm2:
+        if not Options.options.ltvir:
+            conf.fatal('--nm2 requires --ltvir')
+        conf.check_cfg(package='nm2-player >= 1.0', args='--cflags --libs', uselib_store='NM2', mandatory=True)
+        conf.define('HAVE_NM2_PLAYER', 1)
+        conf.env.NM2_PLAYER = True
     if Options.options.ltvir:
         conf.check_cfg(package=['ltvir >= 0.2.0'], args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
         conf.check_cfg(package='ltvir', variables=['includedir', 'libdir'], uselib_store='LTVIR')
@@ -225,6 +234,8 @@ def build(bld):
         uselib.append('BLUEZ')
     if bld.env.HAVE_PLUGINLIB:
         uselib += ["plugins"]
+    if bld.env.NM2_PLAYER:
+        uselib += ['NM2']
     if bld.env.LTVIR_PLAYER:
         rack_sources = ['engine/gx_ltvir.cpp', 'engine/gx_ltvir_backend.cpp']
         sources += rack_sources

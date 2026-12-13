@@ -8,6 +8,9 @@
 #include <mutex>
 #include <thread>
 
+#ifdef HAVE_NM2_PLAYER
+#include "gx_nm2_loader.h"
+#endif
 namespace gx_engine {
 namespace {
 struct Prepared {
@@ -22,6 +25,10 @@ class Rack final : public PluginDef, public sigc::trackable {
   ParamMap &params;
   EngineControl &engine;
   const unsigned channels;
+  const bool nm2_mode;
+#ifdef HAVE_NM2_PLAYER
+  std::unique_ptr<Nm2Loader> loader;
+#endif
   Glib::ustring path;
   float rate_control = 1, mix_control = 1;
   float position_control = 0, hz_display = 0;
@@ -69,15 +76,38 @@ class Rack final : public PluginDef, public sigc::trackable {
     }
   }
   void resize(unsigned value) {
+#ifdef HAVE_NM2_PLAYER
+    if (loader) {
+      loader->resize(value);
+      return;
+    }
+#endif
     std::lock_guard<std::mutex> lock(control);
     q = value;
     prepare();
   }
   void reload() {
+#ifdef HAVE_NM2_PLAYER
+    if (loader) {
+      loader->select(path.raw());
+      return;
+    }
+#endif
     std::lock_guard<std::mutex> lock(control);
     prepare();
   }
   void audio(int count, float *const in[], float *const out[]) noexcept {
+#ifdef HAVE_NM2_PLAYER
+    if (loader) {
+      bool hold = frozen.load();
+      if (!loader->audio(count, in, out, hold ? 0 : rate.load(), mix.load(),
+                         hold, seek))
+        for (unsigned c = 0; c < channels; ++c)
+          if (in[c] != out[c])
+            std::copy_n(in[c], count, out[c]);
+      return;
+    }
+#endif
     reading.store(true);
     auto *state = current.load();
 
@@ -104,6 +134,10 @@ class Rack final : public PluginDef, public sigc::trackable {
           std::copy_n(in[c], count, out[c]);
   }
   bool refresh_display() {
+#ifdef HAVE_NM2_PLAYER
+    if (loader)
+      captured_hz.store(loader->frequency());
+#endif
     params[key("hz")].getFloat().set(
         frozen.load() ? 0 : captured_hz.load() * rate.load());
     return true;
@@ -123,7 +157,10 @@ class Rack final : public PluginDef, public sigc::trackable {
     }
   }
   int controls(const ParamReg &reg) {
-    params.reg_preset_string(key("bank"), "Bank directory", &path, "", true)
+    params
+        .reg_preset_string(key("bank"),
+                           nm2_mode ? "Capture file" : "Bank directory", &path,
+                           "", true)
         ->signal_changed()
         .connect([this](const Glib::ustring &) { reload(); });
     reg.registerFloatVar(key("rate").c_str(), "Rate", "S",
@@ -131,8 +168,9 @@ class Rack final : public PluginDef, public sigc::trackable {
                          nullptr);
     reg.registerFloatVar(key("mix").c_str(), "Mix", "S", "Wet fraction",
                          &mix_control, 1, 0, 1, 0.01, nullptr);
-    reg.registerBoolVar(key("grouped").c_str(), "Grouped outputs", "BN",
-                        "Use prototype B", &grouped_control, true);
+    if (!nm2_mode)
+      reg.registerBoolVar(key("grouped").c_str(), "Grouped outputs", "BN",
+                          "Use prototype B", &grouped_control, true);
     reg.registerBoolVar(key("reset").c_str(), "Reset phase", "Bs",
                         "Reset on rising edge", &reset_control, false);
     reg.registerBoolVar(key("freeze").c_str(), "Freeze", "B",
@@ -162,8 +200,9 @@ class Rack final : public PluginDef, public sigc::trackable {
         [this](float v) { rate.store(v); });
     params[key("mix")].signal_changed_float().connect(
         [this](float v) { mix.store(v); });
-    params[key("grouped")].signal_changed_bool().connect(
-        [this](bool) { reload(); });
+    if (!nm2_mode)
+      params[key("grouped")].signal_changed_bool().connect(
+          [this](bool) { reload(); });
     params[key("reset")].signal_changed_bool().connect([this](bool v) {
       if (v) {
         params[key("phase_position")].getFloat().set(0);
@@ -174,13 +213,22 @@ class Rack final : public PluginDef, public sigc::trackable {
   }
 
 public:
-  Rack(bool stereo, ParamMap &p, EngineControl &e)
-      : PluginDef{}, params(p), engine(e), channels(stereo ? 2 : 1) {
+  Rack(bool stereo, ParamMap &p, EngineControl &e, bool nm2)
+      : PluginDef{}, params(p), engine(e), channels(stereo ? 2 : 1),
+        nm2_mode(nm2) {
     id = stereo ? "ltvir_st" : "ltvir";
     name = stereo ? "LTVIR Stereo" : "LTVIR Mono";
+#ifdef HAVE_NM2_PLAYER
+    if (nm2) {
+      id = stereo ? "nm2_st" : "nm2";
+      name = stereo ? "NM2 Player Stereo" : "NM2 Player Mono";
+      loader = std::make_unique<Nm2Loader>(channels);
+    }
+#endif
     category = "Modulation";
     version = PLUGINDEF_VERSION;
-    description = "Periodic impulse-response bank player";
+    description = nm2 ? "Load a self-contained NM2 capture"
+                      : "Periodic impulse-response bank player";
     if (stereo)
       stereo_audio = [](int n, float *l, float *r, float *a, float *b,
                         PluginDef *d) {
@@ -196,6 +244,12 @@ public:
       };
     set_samplerate = [](unsigned value, PluginDef *d) {
       auto &r = *static_cast<Rack *>(d);
+#ifdef HAVE_NM2_PLAYER
+      if (r.loader) {
+        r.loader->format(value, r.engine.get_buffersize());
+        return;
+      }
+#endif
       std::lock_guard<std::mutex> lock(r.control);
       r.fs = value;
       r.q = r.engine.get_buffersize();
@@ -203,6 +257,12 @@ public:
     };
     activate_plugin = [](bool start, PluginDef *d) {
       auto &r = *static_cast<Rack *>(d);
+#ifdef HAVE_NM2_PLAYER
+      if (r.loader) {
+        r.loader->activate(start, r.engine.get_buffersize());
+        return 0;
+      }
+#endif
       std::lock_guard<std::mutex> lock(r.control);
       if (r.active != start) {
         r.active = start;
@@ -233,7 +293,8 @@ public:
       b.closeBox();
       b.openHorizontalBox("Advanced");
       b.create_spin_value(r.key("beats").c_str(), "Beats/cycle");
-      b.create_switch(sw_switch, r.key("grouped").c_str(), "Grouped (B)");
+      if (!r.nm2_mode)
+        b.create_switch(sw_switch, r.key("grouped").c_str(), "Grouped (B)");
       b.closeBox();
       b.closeBox();
       return 0;
@@ -243,7 +304,8 @@ public:
   }
 };
 } // namespace
-PluginDef *ltvir_plugin(bool stereo, ParamMap &params, EngineControl &engine) {
-  return new Rack(stereo, params, engine);
+PluginDef *ltvir_plugin(bool stereo, ParamMap &params, EngineControl &engine,
+                        bool nm2) {
+  return new Rack(stereo, params, engine, nm2);
 }
 } // namespace gx_engine

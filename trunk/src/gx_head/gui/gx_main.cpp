@@ -954,7 +954,13 @@ static void mainProg(int argc, char *argv[]) {
 #ifdef HAVE_LTVIR_PLAYER
 #include "gx_ltvir.h"
 #endif
+#ifdef HAVE_NM2_PLAYER
+#include <nm2/player.hpp>
+#endif
 int main(int argc, char *argv[]) {
+#ifdef HAVE_NM2_PLAYER
+    if (argc > 1 && std::string(argv[1]) == "--nm2-render") return nm2::render_cli(argc, argv);
+#endif
 #ifdef HAVE_LTVIR_PLAYER
     if (argc > 1 && std::string(argv[1]) == "--ltvir-render")
         return gx_engine::ltvir_render(argc, argv);

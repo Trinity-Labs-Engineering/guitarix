@@ -5,7 +5,7 @@ struct PluginDef;
 namespace gx_engine {
 class ParamMap;
 class EngineControl;
-PluginDef *ltvir_plugin(bool stereo, ParamMap &params, EngineControl &engine);
+PluginDef *ltvir_plugin(bool stereo, ParamMap &params, EngineControl &engine, bool nm2 = false);
 /// Prepare one stock convolver per route and phase, or grouped zita outputs,
 /// off-thread.
 std::unique_ptr<ltvir::Convolutions>
