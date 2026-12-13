@@ -1275,6 +1275,25 @@ void StackBoxBuilder::create_small_rackknobr(const std::string& id, const char *
 void StackBoxBuilder::create_big_rackknob(const std::string& id, const char *label) {
     auto w = new UiReglerWithCaption<Gxw::BigKnob>();
     add_regler(w, w->get_regler(), id, label);
+#ifdef HAVE_NM2_PLAYER
+    const auto dot = id.find('.');
+    const auto unit = id.substr(0, dot);
+    if (unit == "nm2" || unit == "nm2_st") {
+        // Keep the caption independent of skin-driven hover/value text.
+        w->get_regler()->set_label_ref(nullptr);
+        w->set_rack_label(label);
+        if (auto row = dynamic_cast<Gtk::Box*>(w->get_parent())) {
+            row->set_homogeneous(true);
+            row->set_spacing(6);
+        }
+        const auto key = id.substr(dot + 1);
+        const char *capability = nullptr;
+        if (key == "rate" || key == "beats") capability = ".has_phase";
+        if (key == "depth") capability = ".has_depth";
+        if (key == "nam_input_db" || key == "nam_output_db") capability = ".has_nam";
+        if (capability) show_for_capture(machine, unit + capability, *w);
+    }
+#endif
 }
 
 void StackBoxBuilder::openVerticalBox1(const char* label) {
@@ -1357,6 +1376,19 @@ void StackBoxBuilder::openFlipLabelBox(const char* label) {
 }
 
 void StackBoxBuilder::openHorizontalhideBox(const char* label) {
+#ifdef HAVE_NM2_PLAYER
+    const std::string key(label ? label : "");
+    if (key == "nm2.has_phase.advanced" || key == "nm2_st.has_phase.advanced") {
+        auto expander = Gtk::manage(new Gtk::Expander(_("Advanced")));
+        auto controls = Gtk::manage(new Gtk::HBox(false, 8));
+        expander->add(*controls);
+        controls->show();
+        fBox.box_pack_start(expander, false, false, 4);
+        show_for_capture(machine, key.substr(0, key.rfind('.')), *expander);
+        fBox.push(controls);
+        return;
+    }
+#endif
     GxHBox * box =  new GxHBox();
     box->set_homogeneous(false);
     box->set_spacing(0);

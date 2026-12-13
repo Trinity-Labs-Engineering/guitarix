@@ -317,23 +317,24 @@ public:
         b.openVerticalBox("");
         b.create_fload_switch(sw_button, nullptr, r.key("bank").c_str());
         b.openHorizontalBox("");
-        b.create_small_rackknob(r.key("mix").c_str(), "Mix");
-        b.openHorizontalhideBox(r.key("has_depth").c_str());
-        b.create_small_rackknob(r.key("depth").c_str(), "Depth %");
-        b.closeBox();
-        b.openHorizontalhideBox(r.key("has_nam").c_str());
-        b.create_small_rackknob(r.key("nam_input_db").c_str(), "NAM Input dB");
-        b.create_small_rackknob(r.key("nam_output_db").c_str(),
-                                "NAM Output dB");
-        b.closeBox();
+        auto knob = [&](const char *id, const char *label) {
+          b.set_next_flags(UI_NUM_SHOW_ALWAYS);
+          b.create_big_rackknob(r.key(id).c_str(), label);
+        };
+        knob("mix", "Mix");
+        knob("rate", "Rate ×");
+        knob("depth", "Depth (%)");
+        knob("nam_input_db", "NAM Input (dB)");
+        knob("nam_output_db", "NAM Output (dB)");
+        knob("beats", "Beats/cycle");
         b.closeBox();
         b.openHorizontalhideBox(r.key("has_phase").c_str());
-        b.create_small_rackknob(r.key("rate").c_str(), "Rate ×");
-        b.create_switch(sw_switch, r.key("freeze").c_str(), "Hold LFO");
-        b.create_small_rackknob(r.key("phase_position").c_str(), "LFO Phase");
+        b.create_switch(sw_pbutton, r.key("tap").c_str(), "Tap tempo");
         b.create_switch(sw_pbutton, r.key("reset").c_str(), "Reset phase");
-        b.create_switch(sw_pbutton, r.key("tap").c_str(), "Tap");
-        b.create_spin_value(r.key("beats").c_str(), "Beats/cycle");
+        b.closeBox();
+        b.openHorizontalhideBox(r.key("has_phase.advanced").c_str());
+        b.create_switch(sw_switch, r.key("freeze").c_str(), "Freeze");
+        knob("phase_position", "Position");
         b.closeBox();
         b.closeBox();
         return 0;
