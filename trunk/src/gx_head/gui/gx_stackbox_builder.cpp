@@ -1106,7 +1106,7 @@ void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, c
         row->show_all();
 #ifdef HAVE_NM2_PLAYER
         if (nm2)
-            show_for_capture(machine, idf.substr(0, idf.size()-4) + "has_phase", *hz);
+            show_for_capture(machine, idf.substr(0, idf.size()-4) + "has_rate", *hz);
 #endif
         addwidget(row);
         return;
@@ -1144,6 +1144,10 @@ void StackBoxBuilder::create_v_switch(const char *sw_type, const std::string& id
             host->set_parameter_value(id, false);
         });
         button->show();
+#ifdef HAVE_NM2_PLAYER
+        if (id == "nm2.reset" || id == "nm2_st.reset")
+            show_for_capture(machine, id.substr(0, id.find('.')) + ".has_phase", *button);
+#endif
         addwidget(button);
         return;
     }
@@ -1155,16 +1159,22 @@ void StackBoxBuilder::create_v_switch(const char *sw_type, const std::string& id
     }
     ui_connect(sw->get_regler(), id);
     addwidget(sw);
+#ifdef HAVE_NM2_PLAYER
+    if (id == "nm2.freeze" || id == "nm2_st.freeze")
+        show_for_capture(machine, id.substr(0, id.find('.')) + ".has_phase", *sw);
+#endif
 }
 
 void StackBoxBuilder::create_master_slider(const std::string& id, const char *label) {
 #ifdef HAVE_NM2_PLAYER
     if (id == "nm2.phase_position" || id == "nm2_st.phase_position") {
         auto slider = new UiReglerWithCaption<Gxw::HSlider>();
-        slider->set_rack_label_inverse(label);
         ui_connect(slider->get_regler(), id);
+        slider->set_rack_label_inverse(label);
+        slider->get_regler()->get_accessible()->set_name(label);
         slider->get_regler()->set_label_ref(nullptr);
         addwidget(slider);
+        show_for_capture(machine, id.substr(0, id.find('.')) + ".has_phase", *slider);
         return;
     }
 #endif
@@ -1298,7 +1308,7 @@ void StackBoxBuilder::create_big_rackknob(const std::string& id, const char *lab
             row->set_spacing(6);
         }
         const char *capability = nullptr;
-        if (key == "rate" || key == "beats") capability = ".has_phase";
+        if (key == "rate") capability = ".has_rate";
         if (key == "depth") capability = ".has_depth";
         if (key == "nam_input_db" || key == "nam_output_db") {
             auto& has_nam = machine.get_parameter(unit + ".has_nam").getFloat();
@@ -1400,11 +1410,14 @@ void StackBoxBuilder::openFlipLabelBox(const char* label) {
 void StackBoxBuilder::openHorizontalhideBox(const char* label) {
 #ifdef HAVE_NM2_PLAYER
     const std::string key(label ? label : "");
-    if (key == "nm2.has_phase.advanced" || key == "nm2_st.has_phase.advanced") {
+    if (key == "nm2.has_rate.advanced" || key == "nm2_st.has_rate.advanced") {
         auto expander = Gtk::manage(new Gtk::Expander(_("Advanced")));
         auto controls = Gtk::manage(new Gtk::HBox(true, 8));
         expander->add(*controls);
-        controls->show();
+        controls->set_no_show_all(true);
+        auto disclose = [controls, expander]() { controls->set_visible(expander->get_expanded()); };
+        expander->property_expanded().signal_changed().connect(sigc::track_obj(disclose, *controls));
+        disclose();
         fBox.box_pack_start(expander, false, false, 4);
         show_for_capture(machine, key.substr(0, key.rfind('.')), *expander);
         fBox.push(controls);

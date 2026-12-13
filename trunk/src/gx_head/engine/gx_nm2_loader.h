@@ -38,9 +38,10 @@ class Nm2Loader {
         std::this_thread::yield();
     owned = std::move(next);
     const auto c = owned ? owned->player.capabilities() : nm2::Capabilities{};
-    supported.store((c.phase ? 1u : 0u) | (c.depth ? 2u : 0u) |
+    const bool echo = owned && owned->player.has_echo_rate();
+    supported.store((echo ? 8u : 0u) | (c.phase ? 1u : 0u) | (c.depth ? 2u : 0u) |
                     (c.nam ? 4u : 0u));
-    hz.store(c.phase ? owned->player.nominal_hz() : 0);
+    hz.store((c.phase || echo) ? owned->player.nominal_hz() : 0);
   }
   void work() {
     unsigned seen = ~0u;
@@ -110,6 +111,8 @@ public:
         state->player.seek_phase(pos);
       const float *input[] = {in[0], channels == 2 ? in[1] : nullptr};
       const auto caps = state->player.capabilities();
+      hold = hold && caps.phase;
+      if (hold) speed = 0;
       if (caps.depth)
         state->player.set_depth(depth);
       state->player.set_rack_gains(input_gain, output_gain);

@@ -33,7 +33,7 @@ class Rack final : public PluginDef, public sigc::trackable {
   float rate_control = 1, mix_control = 1;
   float position_control = 0, hz_display = 0;
   float beats_per_cycle = 4;
-  float has_phase = 0, has_depth = 0, has_nam = 0;
+  float has_rate = 0, has_phase = 0, has_depth = 0, has_nam = 0;
   float depth_percent = 100, nam_input_db = 0, nam_output_db = 0;
   std::atomic<float> depth_scale{1}, input_gain{1}, output_gain{1};
   bool grouped_control = true, reset_control = false;
@@ -103,7 +103,7 @@ class Rack final : public PluginDef, public sigc::trackable {
 #ifdef HAVE_NM2_PLAYER
     if (loader) {
       bool hold = frozen.load();
-      if (!loader->audio(count, in, out, hold ? 0 : rate.load(), mix.load(),
+      if (!loader->audio(count, in, out, rate.load(), mix.load(),
                          hold, seek, depth_scale.load(), input_gain.load(),
                          output_gain.load()))
         for (unsigned c = 0; c < channels; ++c)
@@ -140,15 +140,19 @@ class Rack final : public PluginDef, public sigc::trackable {
   bool refresh_display() {
 #ifdef HAVE_NM2_PLAYER
     if (loader) {
-      captured_hz.store(loader->frequency());
       const unsigned caps = loader->capabilities();
+      params[key("has_rate")].getFloat().set((caps & 9) != 0);
+      captured_hz.store(loader->frequency());
       params[key("has_phase")].getFloat().set((caps & 1) != 0);
       params[key("has_depth")].getFloat().set((caps & 2) != 0);
       params[key("has_nam")].getFloat().set((caps & 4) != 0);
     }
 #endif
+    const bool echo = nm2_mode && has_rate && !has_phase;
+    if (echo && rate.load() < .25f) params[key("rate")].getFloat().set(.25f);
+    const double effective_rate = echo ? std::max(.25f, rate.load()) : rate.load();
     params[key("hz")].getFloat().set(
-        frozen.load() ? 0 : captured_hz.load() * rate.load());
+        frozen.load() && !echo ? 0 : captured_hz.load() * effective_rate);
     return true;
   }
   void tap(bool pressed) {
@@ -173,11 +177,14 @@ class Rack final : public PluginDef, public sigc::trackable {
         ->signal_changed()
         .connect([this](const Glib::ustring &) { reload(); });
     reg.registerFloatVar(key("rate").c_str(), "Rate", "S",
-                         "LFO rate multiplier", &rate_control, 1, 0, 4, 0.01,
+                         "Speed multiplier for the captured sweep or echo repeats", &rate_control, 1, 0, 4, 0.01,
                          nullptr);
     reg.registerFloatVar(key("mix").c_str(), "Mix", "S", "Wet fraction",
                          &mix_control, 1, 0, 1, 0.01, nullptr);
     if (nm2_mode) {
+      reg.registerFloatVar(key("has_rate").c_str(), "Adjustable rate", "SO",
+                           "Loaded capture has a sweep or timed echo repeats",
+                           &has_rate, 0, 0, 1, 1, nullptr);
       reg.registerFloatVar(key("has_phase").c_str(), "Modulation clock", "SO",
                            "Loaded capture has a modulation phase", &has_phase,
                            0, 0, 1, 1, nullptr);
@@ -215,8 +222,8 @@ class Rack final : public PluginDef, public sigc::trackable {
         key("tap").c_str(), "Tap", "Bs",
         "Tap successive beats to set the modulation rate (up to 4x)",
         &tap_control, false);
-    reg.registerFloatVar(key("beats").c_str(), "Beats per cycle", "S",
-                         "Number of tapped beats per complete sweep",
+    reg.registerFloatVar(key("beats").c_str(), nm2_mode ? "Beats/cycle" : "Beats per cycle", "S",
+                         "Beats per sweep or first echo interval, applied on the next tempo tap",
                          &beats_per_cycle, 4, 1, 16, 1, nullptr);
     reg.registerFloatVar(key("phase_position").c_str(), "Position", "Ss",
                          "Seek to this position in the cycle (0 to 1)",
@@ -327,14 +334,15 @@ public:
         knob("depth", "Depth (%)");
         knob("nam_input_db", "Input Gain (dB)");
         knob("nam_output_db", "Output Gain (dB)");
-        knob("beats", "Beats/cycle");
         b.closeBox();
-        b.openHorizontalhideBox(r.key("has_phase.advanced").c_str());
+        b.openHorizontalhideBox(r.key("has_rate.advanced").c_str());
         b.set_next_flags(UI_LABEL_INVERSE);
         b.create_switch(sw_switch, r.key("freeze").c_str(), "Freeze");
         b.create_master_slider(r.key("phase_position").c_str(), "Position");
+        b.set_next_flags(UI_LABEL_INVERSE);
+        b.create_spin_value(r.key("beats").c_str(), "Beats/cycle");
         b.closeBox();
-        b.openHorizontalhideBox(r.key("has_phase").c_str());
+        b.openHorizontalhideBox(r.key("has_rate").c_str());
         b.create_switch(sw_pbutton, r.key("tap").c_str(), "Tap tempo");
         b.create_switch(sw_pbutton, r.key("reset").c_str(), "Reset phase");
         b.closeBox();
