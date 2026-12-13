@@ -1300,7 +1300,19 @@ void StackBoxBuilder::create_big_rackknob(const std::string& id, const char *lab
         const char *capability = nullptr;
         if (key == "rate" || key == "beats") capability = ".has_phase";
         if (key == "depth") capability = ".has_depth";
-        if (key == "nam_input_db" || key == "nam_output_db") capability = ".has_nam";
+        if (key == "nam_input_db" || key == "nam_output_db") {
+            auto& has_nam = machine.get_parameter(unit + ".has_nam").getFloat();
+            const bool input = key == "nam_input_db";
+            auto update = [w, input](float value) {
+                const char *caption = input ? _("Input Gain (dB)") : _("Output Gain (dB)");
+                if (value > 0.5f)
+                    caption = input ? _("NAM Input (dB)") : _("NAM Output (dB)");
+                w->set_rack_label(caption);
+                w->get_regler()->get_accessible()->set_name(caption);
+            };
+            has_nam.signal_changed_float().connect(sigc::track_obj(update, *w));
+            update(has_nam.get_value());
+        }
         if (capability) show_for_capture(machine, unit + capability, *w);
     }
 #endif

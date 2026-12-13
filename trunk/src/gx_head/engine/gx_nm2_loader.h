@@ -112,8 +112,7 @@ public:
       const auto caps = state->player.capabilities();
       if (caps.depth)
         state->player.set_depth(depth);
-      if (caps.nam)
-        state->player.set_nam_gains(input_gain, output_gain);
+      state->player.set_rack_gains(input_gain, output_gain);
       ok = state->player.process_ramp(
           input, out, (state->first || hold) ? speed : state->rate, speed,
           state->first ? wet : state->mix, wet);

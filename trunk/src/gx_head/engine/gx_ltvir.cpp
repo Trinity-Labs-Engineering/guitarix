@@ -190,11 +190,12 @@ class Rack final : public PluginDef, public sigc::trackable {
       reg.registerFloatVar(key("depth").c_str(), "Depth (%)", "S",
                            "Percentage of captured modulation depth",
                            &depth_percent, 100, 0, 100, 1, nullptr);
-      reg.registerFloatVar(key("nam_input_db").c_str(), "NAM Input (dB)", "S",
-                           "Gain into the embedded NAM", &nam_input_db, 0, -24,
-                           24, 0.1, nullptr);
-      reg.registerFloatVar(key("nam_output_db").c_str(), "NAM Output (dB)", "S",
-                           "Gain on the NAM output before summing",
+      // Keep the original parameter IDs for saved presets and MIDI mappings.
+      reg.registerFloatVar(key("nam_input_db").c_str(), "Input Gain (dB)", "S",
+                           "Gain into the NAM stage or the input of a capture without a NAM",
+                           &nam_input_db, 0, -24, 24, 0.1, nullptr);
+      reg.registerFloatVar(key("nam_output_db").c_str(), "Output Gain (dB)", "S",
+                           "Gain on the NAM output or the final mix of a capture without a NAM",
                            &nam_output_db, 0, -24, 24, 0.1, nullptr);
       params[key("depth")].signal_changed_float().connect(
           [this](float v) { depth_scale.store(v * .01f); });
@@ -324,8 +325,8 @@ public:
         knob("mix", "Mix");
         knob("rate", "Rate ×");
         knob("depth", "Depth (%)");
-        knob("nam_input_db", "NAM Input (dB)");
-        knob("nam_output_db", "NAM Output (dB)");
+        knob("nam_input_db", "Input Gain (dB)");
+        knob("nam_output_db", "Output Gain (dB)");
         knob("beats", "Beats/cycle");
         b.closeBox();
         b.openHorizontalhideBox(r.key("has_phase.advanced").c_str());
