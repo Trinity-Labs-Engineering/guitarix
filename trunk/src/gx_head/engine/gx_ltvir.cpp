@@ -328,13 +328,14 @@ public:
         knob("nam_output_db", "NAM Output (dB)");
         knob("beats", "Beats/cycle");
         b.closeBox();
+        b.openHorizontalhideBox(r.key("has_phase.advanced").c_str());
+        b.set_next_flags(UI_LABEL_INVERSE);
+        b.create_switch(sw_switch, r.key("freeze").c_str(), "Freeze");
+        b.create_master_slider(r.key("phase_position").c_str(), "Position");
+        b.closeBox();
         b.openHorizontalhideBox(r.key("has_phase").c_str());
         b.create_switch(sw_pbutton, r.key("tap").c_str(), "Tap tempo");
         b.create_switch(sw_pbutton, r.key("reset").c_str(), "Reset phase");
-        b.closeBox();
-        b.openHorizontalhideBox(r.key("has_phase.advanced").c_str());
-        b.create_switch(sw_switch, r.key("freeze").c_str(), "Freeze");
-        knob("phase_position", "Position");
         b.closeBox();
         b.closeBox();
         return 0;

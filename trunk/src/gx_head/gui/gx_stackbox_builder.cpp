@@ -1158,6 +1158,16 @@ void StackBoxBuilder::create_v_switch(const char *sw_type, const std::string& id
 }
 
 void StackBoxBuilder::create_master_slider(const std::string& id, const char *label) {
+#ifdef HAVE_NM2_PLAYER
+    if (id == "nm2.phase_position" || id == "nm2_st.phase_position") {
+        auto slider = new UiReglerWithCaption<Gxw::HSlider>();
+        slider->set_rack_label_inverse(label);
+        ui_connect(slider->get_regler(), id);
+        slider->get_regler()->set_label_ref(nullptr);
+        addwidget(slider);
+        return;
+    }
+#endif
     auto w = new UiMasterReglerWithCaption<Gxw::HSlider>();
     w->set_label(label);
     ui_connect(w->get_regler(), id);
@@ -1281,12 +1291,12 @@ void StackBoxBuilder::create_big_rackknob(const std::string& id, const char *lab
     if (unit == "nm2" || unit == "nm2_st") {
         // Keep the caption independent of skin-driven hover/value text.
         w->get_regler()->set_label_ref(nullptr);
+        const auto key = id.substr(dot + 1);
         w->set_rack_label(label);
         if (auto row = dynamic_cast<Gtk::Box*>(w->get_parent())) {
             row->set_homogeneous(true);
             row->set_spacing(6);
         }
-        const auto key = id.substr(dot + 1);
         const char *capability = nullptr;
         if (key == "rate" || key == "beats") capability = ".has_phase";
         if (key == "depth") capability = ".has_depth";
@@ -1380,7 +1390,7 @@ void StackBoxBuilder::openHorizontalhideBox(const char* label) {
     const std::string key(label ? label : "");
     if (key == "nm2.has_phase.advanced" || key == "nm2_st.has_phase.advanced") {
         auto expander = Gtk::manage(new Gtk::Expander(_("Advanced")));
-        auto controls = Gtk::manage(new Gtk::HBox(false, 8));
+        auto controls = Gtk::manage(new Gtk::HBox(true, 8));
         expander->add(*controls);
         controls->show();
         fBox.box_pack_start(expander, false, false, 4);
