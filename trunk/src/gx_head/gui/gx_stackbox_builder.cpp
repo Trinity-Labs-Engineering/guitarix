@@ -1043,6 +1043,16 @@ void StackBoxBuilder::create_feedback_switch(const char *sw_type, const std::str
     addwidget(sw);
 }
 
+#ifdef HAVE_NM2_PLAYER
+static void show_for_capture(gx_engine::GxMachineBase& machine, const std::string& id, Gtk::Widget& widget) {
+    auto& capability = machine.get_parameter(id).getFloat();
+    widget.set_no_show_all(true);
+    auto update = [&widget](float value) { widget.set_visible(value > 0.5f); };
+    capability.signal_changed_float().connect(sigc::track_obj(update, widget));
+    update(capability.get_value());
+}
+#endif
+
 void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, const std::string& idf) {
     //if (!machine.get_jack()) {
    //     return;
@@ -1094,6 +1104,10 @@ void StackBoxBuilder::create_fload_switch(const char *sw_type, const char *id, c
         row->pack_start(*bank, Gtk::PACK_SHRINK);
         row->pack_start(*hz, Gtk::PACK_SHRINK);
         row->show_all();
+#ifdef HAVE_NM2_PLAYER
+        if (nm2)
+            show_for_capture(machine, idf.substr(0, idf.size()-4) + "has_phase", *hz);
+#endif
         addwidget(row);
         return;
     }
@@ -1350,6 +1364,13 @@ void StackBoxBuilder::openHorizontalhideBox(const char* label) {
     fBox.box_pack_start(manage(box) , false, false, 5);
     fBox.push(box);
     box->hide();
+#ifdef HAVE_NM2_PLAYER
+    const std::string flag(label ? label : "");
+    if (flag.compare(0, 8, "nm2.has_") == 0 || flag.compare(0, 11, "nm2_st.has_") == 0) {
+        show_for_capture(machine, flag, *box);
+        return;
+    }
+#endif
     if (label[0] != 0) {
 	box->show();
     }

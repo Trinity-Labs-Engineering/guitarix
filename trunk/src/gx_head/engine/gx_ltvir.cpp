@@ -33,6 +33,9 @@ class Rack final : public PluginDef, public sigc::trackable {
   float rate_control = 1, mix_control = 1;
   float position_control = 0, hz_display = 0;
   float beats_per_cycle = 4;
+  float has_phase = 0, has_depth = 0, has_nam = 0;
+  float depth_percent = 100, nam_input_db = 0, nam_output_db = 0;
+  std::atomic<float> depth_scale{1}, input_gain{1}, output_gain{1};
   bool grouped_control = true, reset_control = false;
   bool freeze_control = false, tap_control = false;
   std::atomic<float> rate{1}, mix{1};
@@ -101,7 +104,8 @@ class Rack final : public PluginDef, public sigc::trackable {
     if (loader) {
       bool hold = frozen.load();
       if (!loader->audio(count, in, out, hold ? 0 : rate.load(), mix.load(),
-                         hold, seek))
+                         hold, seek, depth_scale.load(), input_gain.load(),
+                         output_gain.load()))
         for (unsigned c = 0; c < channels; ++c)
           if (in[c] != out[c])
             std::copy_n(in[c], count, out[c]);
@@ -135,8 +139,13 @@ class Rack final : public PluginDef, public sigc::trackable {
   }
   bool refresh_display() {
 #ifdef HAVE_NM2_PLAYER
-    if (loader)
+    if (loader) {
       captured_hz.store(loader->frequency());
+      const unsigned caps = loader->capabilities();
+      params[key("has_phase")].getFloat().set((caps & 1) != 0);
+      params[key("has_depth")].getFloat().set((caps & 2) != 0);
+      params[key("has_nam")].getFloat().set((caps & 4) != 0);
+    }
 #endif
     params[key("hz")].getFloat().set(
         frozen.load() ? 0 : captured_hz.load() * rate.load());
@@ -168,6 +177,32 @@ class Rack final : public PluginDef, public sigc::trackable {
                          nullptr);
     reg.registerFloatVar(key("mix").c_str(), "Mix", "S", "Wet fraction",
                          &mix_control, 1, 0, 1, 0.01, nullptr);
+    if (nm2_mode) {
+      reg.registerFloatVar(key("has_phase").c_str(), "Modulation clock", "SO",
+                           "Loaded capture has a modulation phase", &has_phase,
+                           0, 0, 1, 1, nullptr);
+      reg.registerFloatVar(key("has_depth").c_str(), "Variable depth", "SO",
+                           "Loaded capture has a DSP depth parameter",
+                           &has_depth, 0, 0, 1, 1, nullptr);
+      reg.registerFloatVar(key("has_nam").c_str(), "NAM stage", "SO",
+                           "Loaded capture has an audio NAM stage", &has_nam, 0,
+                           0, 1, 1, nullptr);
+      reg.registerFloatVar(key("depth").c_str(), "Depth (%)", "S",
+                           "Percentage of captured modulation depth",
+                           &depth_percent, 100, 0, 100, 1, nullptr);
+      reg.registerFloatVar(key("nam_input_db").c_str(), "NAM Input (dB)", "S",
+                           "Gain into the embedded NAM", &nam_input_db, 0, -24,
+                           24, 0.1, nullptr);
+      reg.registerFloatVar(key("nam_output_db").c_str(), "NAM Output (dB)", "S",
+                           "Gain on the NAM output before summing",
+                           &nam_output_db, 0, -24, 24, 0.1, nullptr);
+      params[key("depth")].signal_changed_float().connect(
+          [this](float v) { depth_scale.store(v * .01f); });
+      params[key("nam_input_db")].signal_changed_float().connect(
+          [this](float v) { input_gain.store(std::pow(10.f, v / 20.f)); });
+      params[key("nam_output_db")].signal_changed_float().connect(
+          [this](float v) { output_gain.store(std::pow(10.f, v / 20.f)); });
+    }
     if (!nm2_mode)
       reg.registerBoolVar(key("grouped").c_str(), "Grouped outputs", "BN",
                           "Use prototype B", &grouped_control, true);
@@ -278,6 +313,31 @@ public:
       if (!(form & UI_FORM_STACK))
         return -1;
       auto &r = *static_cast<Rack *>(b.plugin);
+      if (r.nm2_mode) {
+        b.openVerticalBox("");
+        b.create_fload_switch(sw_button, nullptr, r.key("bank").c_str());
+        b.openHorizontalBox("");
+        b.create_small_rackknob(r.key("mix").c_str(), "Mix");
+        b.openHorizontalhideBox(r.key("has_depth").c_str());
+        b.create_small_rackknob(r.key("depth").c_str(), "Depth %");
+        b.closeBox();
+        b.openHorizontalhideBox(r.key("has_nam").c_str());
+        b.create_small_rackknob(r.key("nam_input_db").c_str(), "NAM Input dB");
+        b.create_small_rackknob(r.key("nam_output_db").c_str(),
+                                "NAM Output dB");
+        b.closeBox();
+        b.closeBox();
+        b.openHorizontalhideBox(r.key("has_phase").c_str());
+        b.create_small_rackknob(r.key("rate").c_str(), "Rate ×");
+        b.create_switch(sw_switch, r.key("freeze").c_str(), "Hold LFO");
+        b.create_small_rackknob(r.key("phase_position").c_str(), "LFO Phase");
+        b.create_switch(sw_pbutton, r.key("reset").c_str(), "Reset phase");
+        b.create_switch(sw_pbutton, r.key("tap").c_str(), "Tap");
+        b.create_spin_value(r.key("beats").c_str(), "Beats/cycle");
+        b.closeBox();
+        b.closeBox();
+        return 0;
+      }
       b.openTabBox("");
       b.openVerticalBox("Play");
       b.create_fload_switch(sw_button, nullptr, r.key("bank").c_str());

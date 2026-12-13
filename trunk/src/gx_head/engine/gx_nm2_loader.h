@@ -26,6 +26,7 @@ class Nm2Loader {
   std::atomic<bool> active{false}, done{false}, reading{false};
   std::atomic<State *> current{nullptr};
   std::atomic<float> hz{0};
+  std::atomic<unsigned> supported{0};
   std::mutex file_mutex;
   std::string filename;
   std::unique_ptr<State> owned;
@@ -36,7 +37,10 @@ class Nm2Loader {
       while (reading.load())
         std::this_thread::yield();
     owned = std::move(next);
-    hz.store(owned ? owned->player.nominal_hz() : 0);
+    const auto c = owned ? owned->player.capabilities() : nm2::Capabilities{};
+    supported.store((c.phase ? 1u : 0u) | (c.depth ? 2u : 0u) |
+                    (c.nam ? 4u : 0u));
+    hz.store(c.phase ? owned->player.nominal_hz() : 0);
   }
   void work() {
     unsigned seen = ~0u;
@@ -93,8 +97,10 @@ public:
     ++generation;
   }
   float frequency() const { return hz.load(); }
+  unsigned capabilities() const { return supported.load(); }
   bool audio(int n, float *const in[], float *const out[], double speed,
-             float wet, bool hold, std::atomic<float> &seek) noexcept {
+             float wet, bool hold, std::atomic<float> &seek, float depth,
+             float input_gain, float output_gain) noexcept {
     reading.store(true);
     auto *state = current.load();
     bool ok = false;
@@ -103,6 +109,11 @@ public:
       if (pos >= 0)
         state->player.seek_phase(pos);
       const float *input[] = {in[0], channels == 2 ? in[1] : nullptr};
+      const auto caps = state->player.capabilities();
+      if (caps.depth)
+        state->player.set_depth(depth);
+      if (caps.nam)
+        state->player.set_nam_gains(input_gain, output_gain);
       ok = state->player.process_ramp(
           input, out, (state->first || hold) ? speed : state->rate, speed,
           state->first ? wet : state->mix, wet);
