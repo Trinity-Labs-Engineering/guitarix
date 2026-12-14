@@ -40,7 +40,7 @@ static std::vector<float> load(const fs::path &path, unsigned channels,
   std::unique_ptr<SNDFILE, decltype(&sf_close)> wav(
       sf_open(path.c_str(), SFM_READ, &info), sf_close);
   if (!wav || info.samplerate != 48000 || unsigned(info.channels) != channels ||
-      info.frames <= 0 || info.frames > 48000 * 180)
+      info.frames <= 0 || info.frames > 48000 * 600)
     throw std::runtime_error("Invalid audio file: " + path.string());
   std::vector<float> data(info.frames * channels), left(info.frames);
   if (sf_readf_float(wav.get(), data.data(), info.frames) != info.frames)
