@@ -624,13 +624,13 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
         // rack merely because a later pair had the wrong type.
         gx_engine::ParamMap& param = serv.settings.get_param();
         for (unsigned int i = 0; i < params.size(); i += 2) {
-            const Glib::ustring& attr = params[i]->getString();
-            if (!param.hasId(attr)) {
+            const Glib::ustring& parameter_id = params[i]->getString();
+            if (!param.hasId(parameter_id)) {
                 throw RpcError(
                     -32602,
-                    Glib::ustring::compose("Invalid param -- variable %1 unknown", attr));
+                    Glib::ustring::compose("Invalid param -- variable %1 unknown", parameter_id));
             }
-            gx_engine::Parameter& p = param[attr];
+            gx_engine::Parameter& p = param[parameter_id];
             JsonValue *v = params[i+1];
             if (p.isFloat()) {
                 if (p.getControlType() == gx_engine::Parameter::Enum &&
@@ -640,7 +640,7 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
                             -32602,
                             Glib::ustring::compose(
                                 "Invalid param -- enum value %1 unknown for %2",
-                                v->getString(), attr));
+                                v->getString(), parameter_id));
                     }
                 } else {
                     v->getFloat();
@@ -653,7 +653,7 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
                             -32602,
                             Glib::ustring::compose(
                                 "Invalid param -- enum value %1 unknown for %2",
-                                v->getString(), attr));
+                                v->getString(), parameter_id));
                     }
                 } else {
                     v->getInt();
@@ -675,6 +675,8 @@ void CmdConnection::call(gx_system::JsonWriter& jw, const methodnames *mn, JsonA
             }
 
             if (externally_muted) {
+                // Protocol IDs use the same byte identity as ParamMap keys.
+                const std::string& attr = parameter_id.raw();
                 snap_output_gain = snap_output_gain || attr == "amp.out_master";
                 snap_rack_gain = snap_rack_gain ||
                     attr == "gain.gain" || attr == "gain.on_off";

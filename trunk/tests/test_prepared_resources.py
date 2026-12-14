@@ -23,7 +23,7 @@ class PreparedResourceTests(unittest.TestCase):
                               convolver.index("void GxJConvSettings::setFullIRPath(")]
         settings += convolver[convolver.index("bool GxJConvSettings::operator==("):
                               convolver.index("void GxJConvSettings::read_gainline(")]
-        methods = neural[neural.index("std::unique_ptr<nam::DSP> NeuralAmp::take_cached_model("):
+        methods = neural[neural.index("static bool same_nam_path("):
                          neural.index("inline void NeuralAmp::clear_state_f()")]
         methods += neural[neural.index("std::unique_ptr<nam::DSP> NeuralAmpMulti::take_cached_model("):
                           neural.index("inline void NeuralAmpMulti::clear_state_f()")]

@@ -12,7 +12,11 @@
 #include <vector>
 
 namespace Glib {
-using ustring = std::string;
+struct ustring : std::string {
+    using std::string::string;
+    ustring(const std::string& value) : std::string(value) {}
+    const std::string& raw() const { return *this; }
+};
 std::string build_filename(const std::string& directory, const std::string& file) {
     return directory.empty() ? file : directory + "/" + file;
 }
@@ -246,6 +250,17 @@ int main() {
     models.push_back({'B', "previous-song-default", .49f});
     prepared = amp.prepare_song_models("both-song-neighbours", models);
     assert(prepared.rapid_switch_ready); // 12 cached graphs plus two already active
+    // Both spellings can exist side by side on the device filesystem.
+    NeuralAmpMulti unicode_paths;
+    const std::string composed = u8"Café.nam";
+    const std::string decomposed = u8"Cafe\u0301.nam";
+    prepared = unicode_paths.prepare_song_models("unicode", {
+        {'A', composed, .49f}, {'A', decomposed, .49f}});
+    assert(prepared.requested == 2 && prepared.loaded == 2);
+    const auto first = unicode_paths.select('A', composed);
+    const auto second = unicode_paths.select('A', decomposed);
+    assert(first != second && unicode_paths.select('A', composed) == first);
+
     NeuralAmpMulti from_empty;
     prepared = from_empty.prepare_song_models("both-song-neighbours", models);
     assert(prepared.rapid_switch_ready == (kNamModelCacheEntries >= 14));

@@ -64,7 +64,14 @@ class NamMemoryTests(unittest.TestCase):
 
     def test_ordinary_models_preserve_history_when_size_control_changes(self):
         source = (TRUNK / "src/gx_head/engine/gx_neural_plugins.cpp").read_text()
+        path_start = source.index("static bool same_nam_path(")
+        path_end = source.index("\n}", path_start) + 2
         definitions = ['#include <cassert>\n#include <cmath>\n#include <string>\n',
+                       '''namespace Glib { struct ustring : std::string {
+                           using std::string::string;
+                           const std::string& raw() const { return *this; }
+                       }; }''',
+                       source[path_start:path_end],
                        'struct Model { bool slimmable=false; int history=123; };\n',
                        'bool nam_model_is_slimmable(Model* m) { return m->slimmable; }\n',
                        'struct Ramp { enum {DOWN, UP}; int mode=UP; };\n']
@@ -84,9 +91,9 @@ class NamMemoryTests(unittest.TestCase):
             callback = source[size_start:size_end].replace(f"{cls}::", f"{wrapper}::")
             definitions.append(f'''struct {wrapper} {{
                 Model graph; Model* {model}=&graph; int reloads=0; Ramp {ramp};
-                std::string {current}="same"; float {slider}=0.49f, {size}=0.49f;
+                Glib::ustring {current}="same"; float {slider}=0.49f, {size}=0.49f;
                 void load_nam_{slot}file_impl() {{
-                    bool has_selection=true; std::string selected_file="same";
+                    bool has_selection=true; Glib::ustring selected_file="same";
                     {guard}
                     ++reloads; graph.history=0;
                 }}

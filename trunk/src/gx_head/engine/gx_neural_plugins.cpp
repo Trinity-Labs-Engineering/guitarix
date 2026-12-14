@@ -519,12 +519,17 @@ bool NeuralAmp::has_lite_model(const Glib::ustring& filename) {
     return dsp && dsp->GetRuntimeDSPInfo().runtime_class == nam::RuntimeDSPClass::A2Fast3;
 }
 
+// Linux filenames identify DSP graphs by their bytes, independent of locale.
+static bool same_nam_path(const Glib::ustring& left, const Glib::ustring& right) {
+    return left.raw() == right.raw();
+}
+
 std::unique_ptr<nam::DSP> NeuralAmp::take_cached_model(
     const Glib::ustring& filename, float size, int* sample_rate) {
     const auto cached = std::find_if(
         model_cache.begin(), model_cache.end(),
         [&](const CachedNamModel& entry) {
-            return entry.filename == filename &&
+            return same_nam_path(entry.filename, filename) &&
                 std::fabs(entry.size - size) < 0.0001f &&
                 entry.host_sample_rate == fSampleRate;
         });
@@ -558,7 +563,7 @@ void NeuralAmp::cache_current_model() {
         std::remove_if(
             model_cache.begin(), model_cache.end(),
             [&](const CachedNamModel& entry) {
-                return entry.filename == current_file &&
+                return same_nam_path(entry.filename, current_file) &&
                     std::fabs(entry.size - current_model_size) < 0.0001f;
             }),
         model_cache.end());
@@ -585,7 +590,7 @@ void NeuralAmp::cache_current_model() {
 bool NeuralAmp::prepared_key_matches(const Glib::ustring& filename, float size) const {
     return std::any_of(prepared_models.begin(), prepared_models.end(),
         [&](const PreparedNamModelDescriptor& entry) {
-            return entry.filename == filename && std::fabs(entry.size - size) < 0.0001f;
+            return same_nam_path(entry.filename, filename) && std::fabs(entry.size - size) < 0.0001f;
         });
 }
 
@@ -609,14 +614,14 @@ PreparedNamModelResult NeuralAmp::prepare_song_models(
         [&](const CachedNamModel& entry) { return entry.host_sample_rate != fSampleRate; }),
         model_cache.end());
     for (const auto& descriptor : prepared_models) {
-        if (model && current_file == descriptor.filename &&
+        if (model && same_nam_path(current_file, descriptor.filename) &&
             std::fabs(current_model_size - descriptor.size) < 0.0001f) {
             ++result.active_hits;
             continue;
         }
         if (std::any_of(model_cache.begin(), model_cache.end(),
             [&](const CachedNamModel& entry) {
-                return entry.filename == descriptor.filename &&
+                return same_nam_path(entry.filename, descriptor.filename) &&
                     std::fabs(entry.size - descriptor.size) < 0.0001f;
             })) {
             ++result.cache_hits;
@@ -780,7 +785,7 @@ void NeuralAmp::load_nam_file() {
         const bool has_selection = get_selected_nam_file(filelist, load_path,
             nam_file_names, &selected_file, "Neural Amp Modeler");
 
-        if (has_selection && model && (current_file.compare(selected_file) == 0) &&
+        if (has_selection && model && same_nam_path(current_file, selected_file) &&
             (!nam_model_is_slimmable(model) ||
              std::fabs(current_model_size - fVslider2) < 0.0001f)) {
             if (ramp.mode == ramp.DOWN) ramp.mode = ramp.UP;
@@ -1047,7 +1052,7 @@ std::unique_ptr<nam::DSP> NeuralAmpMulti::take_cached_model(
     const auto cached = std::find_if(
         model_cache.begin(), model_cache.end(),
         [&](const CachedNamModel& entry) {
-            return entry.slot == slot && entry.filename == filename &&
+            return entry.slot == slot && same_nam_path(entry.filename, filename) &&
                 std::fabs(entry.size - size) < 0.0001f &&
                 entry.host_sample_rate == fSampleRate;
         });
@@ -1069,7 +1074,7 @@ bool NeuralAmpMulti::prepared_key_matches(
         prepared_models.begin(), prepared_models.end(),
         [&](const PreparedNamModelDescriptor& descriptor) {
             return descriptor.slot == slot &&
-                descriptor.filename == filename &&
+                same_nam_path(descriptor.filename, filename) &&
                 std::fabs(descriptor.size - size) < 0.0001f;
         }) != prepared_models.end();
 }
@@ -1093,7 +1098,7 @@ void NeuralAmpMulti::cache_model(
         std::remove_if(
             model_cache.begin(), model_cache.end(),
             [&](const CachedNamModel& entry) {
-                return entry.slot == slot && entry.filename == filename &&
+                return entry.slot == slot && same_nam_path(entry.filename, filename) &&
                     std::fabs(entry.size - size) < 0.0001f;
             }),
         model_cache.end());
@@ -1142,7 +1147,7 @@ PreparedNamModelResult NeuralAmpMulti::prepare_song_models(
             unique.begin(), unique.end(),
             [&](const PreparedNamModelDescriptor& existing) {
                 return existing.slot == descriptor.slot &&
-                    existing.filename == descriptor.filename &&
+                    same_nam_path(existing.filename, descriptor.filename) &&
                     std::fabs(existing.size - descriptor.size) < 0.0001f;
             }) != unique.end();
         if (!duplicate) {
@@ -1164,10 +1169,10 @@ PreparedNamModelResult NeuralAmpMulti::prepare_song_models(
     for (const PreparedNamModelDescriptor& descriptor : unique) {
         const bool active_hit =
             (descriptor.slot == 'A' && modela &&
-             current_afile == descriptor.filename &&
+             same_nam_path(current_afile, descriptor.filename) &&
              std::fabs(current_model_sizea - descriptor.size) < 0.0001f) ||
             (descriptor.slot == 'B' && modelb &&
-             current_bfile == descriptor.filename &&
+             same_nam_path(current_bfile, descriptor.filename) &&
              std::fabs(current_model_sizeb - descriptor.size) < 0.0001f);
         if (active_hit) {
             ++result.active_hits;
@@ -1178,7 +1183,7 @@ PreparedNamModelResult NeuralAmpMulti::prepare_song_models(
             model_cache.begin(), model_cache.end(),
             [&](const CachedNamModel& entry) {
                 return entry.slot == descriptor.slot &&
-                    entry.filename == descriptor.filename &&
+                    same_nam_path(entry.filename, descriptor.filename) &&
                     std::fabs(entry.size - descriptor.size) < 0.0001f &&
                     entry.host_sample_rate == fSampleRate;
             });
@@ -1291,6 +1296,16 @@ void NeuralAmpMulti::init_static(unsigned int sample_rate, PluginDef *p)
 
 void always_inline NeuralAmpMulti::processDelay(int count, float *buf)
 {
+    // At zero alignment both taps read the sample just written. Keep the ring
+    // current so a later knob change can still read the preceding audio.
+    if (fVslider02 == 0.0f && fDel4[1] == 0.0 && fDel0[1] == 0.0 &&
+        fDel1[1] == 0.0 && fDel2[1] == 0.0 && fDel3[1] == 0.0) {
+        for (int i = 0; i < count; ++i) {
+            fDec0[IOTA0] = buf[i];
+            IOTA0 = (IOTA0 + 1) & 16383;
+        }
+        return;
+    }
     double fSlow0 = 0.0010000000000000009 * double(fVslider02);
     for (int i0 = 0; i0 < count; i0 = i0 + 1) {
         double fTemp0 = double(buf[i0]);
@@ -1303,7 +1318,7 @@ void always_inline NeuralAmpMulti::processDelay(int count, float *buf)
         fDel3[0] = (((fDel1[1] <= 0.0) & (fDel2[1] != fDel4[0])) ? fDel4[0] : fDel3[1]);
         double fTemp2 = fDec0[(IOTA0 - int(std::min<double>(8192.0, std::max<double>(0.0, fDel2[0])))) & 16383];
         buf[i0] = float(fTemp2 + fDel1[0] * (fDec0[(IOTA0 - int(std::min<double>(8192.0, std::max<double>(0.0, fDel3[0])))) & 16383] - fTemp2));
-        IOTA0 = IOTA0 + 1;
+        IOTA0 = (IOTA0 + 1) & 16383;
         fDel4[1] = fDel4[0];
         fDel0[1] = fDel0[0];
         fDel1[1] = fDel1[0];
@@ -1548,7 +1563,7 @@ void NeuralAmpMulti::load_nam_afile() {
         const bool has_selection = get_selected_nam_file(afilelist, load_apath,
             nam_afile_names, &selected_file, "Neural Multi Amp Modeler");
 
-        if (has_selection && modela && (current_afile.compare(selected_file) == 0) &&
+        if (has_selection && modela && same_nam_path(current_afile, selected_file) &&
             (!nam_model_is_slimmable(modela) ||
              std::fabs(current_model_sizea - fVslider3) < 0.0001f)) {
             if (rampA.mode == rampA.DOWN) rampA.mode = rampA.UP;
@@ -1626,7 +1641,7 @@ void NeuralAmpMulti::load_nam_bfile() {
         const bool has_selection = get_selected_nam_file(bfilelist, load_bpath,
             nam_bfile_names, &selected_file, "Neural Multi Amp Modeler");
 
-        if (has_selection && modelb && (current_bfile.compare(selected_file) == 0) &&
+        if (has_selection && modelb && same_nam_path(current_bfile, selected_file) &&
             (!nam_model_is_slimmable(modelb) ||
              std::fabs(current_model_sizeb - fVslider4) < 0.0001f)) {
             if (rampB.mode == rampB.DOWN) rampB.mode = rampB.UP;
