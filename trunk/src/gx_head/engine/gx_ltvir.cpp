@@ -25,6 +25,8 @@ class Rack final : public PluginDef, public sigc::trackable {
   Glib::ustring path;
   float rate_control = 1, mix_control = 1;
   float position_control = 0, hz_display = 0;
+  float valid_min_display = 0, valid_max_display = 0;
+  std::atomic<float> valid_min{0}, valid_max{0};
   float beats_per_cycle = 4;
   bool grouped_control = true, reset_control = false;
   bool freeze_control = false, tap_control = false;
@@ -50,6 +52,8 @@ class Rack final : public PluginDef, public sigc::trackable {
     owned = std::move(next);
   }
   void prepare() {
+    valid_min.store(0);
+    valid_max.store(0);
     if (!active || !fs || !q || path.empty()) {
       captured_hz.store(0);
       publish(nullptr);
@@ -62,6 +66,10 @@ class Rack final : public PluginDef, public sigc::trackable {
             "Bank rate or channel count disagrees with rack");
       publish(std::make_unique<Prepared>(b, q, grouped_control));
       captured_hz.store(b.fs / b.period);
+      if (b.mixing && b.mixing->validated.size() == 2) {
+        valid_min.store(b.mixing->validated.front());
+        valid_max.store(b.mixing->validated.back());
+      }
     } catch (const std::exception &e) {
       captured_hz.store(0);
       gx_print_error(id, e.what());
@@ -104,6 +112,8 @@ class Rack final : public PluginDef, public sigc::trackable {
           std::copy_n(in[c], count, out[c]);
   }
   bool refresh_display() {
+    params[key("valid_min")].getFloat().set(valid_min.load());
+    params[key("valid_max")].getFloat().set(valid_max.load());
     params[key("hz")].getFloat().set(
         frozen.load() ? 0 : captured_hz.load() * rate.load());
     return true;
@@ -150,6 +160,12 @@ class Rack final : public PluginDef, public sigc::trackable {
     reg.registerFloatVar(key("hz").c_str(), "Speed in Hz", "SO",
                          "Current modulation cycles per second", &hz_display, 0,
                          0, 192000, 0.001, nullptr);
+    reg.registerFloatVar(key("valid_min").c_str(), "Validated minimum Hz", "SO",
+                         "Zero means unverified", &valid_min_display, 0, 0,
+                         192000, 0.001, nullptr);
+    reg.registerFloatVar(key("valid_max").c_str(), "Validated maximum Hz", "SO",
+                         "Zero means unverified", &valid_max_display, 0, 0,
+                         192000, 0.001, nullptr);
     params[key("freeze")].signal_changed_bool().connect(
         [this](bool v) { frozen.store(v); });
     params[key("phase_position")].signal_changed_float().connect(
@@ -234,6 +250,8 @@ public:
       b.openHorizontalBox("Advanced");
       b.create_spin_value(r.key("beats").c_str(), "Beats/cycle");
       b.create_switch(sw_switch, r.key("grouped").c_str(), "Grouped (B)");
+      b.create_spin_value(r.key("valid_min").c_str(), "Valid from Hz (0 unknown)");
+      b.create_spin_value(r.key("valid_max").c_str(), "To Hz");
       b.closeBox();
       b.closeBox();
       return 0;

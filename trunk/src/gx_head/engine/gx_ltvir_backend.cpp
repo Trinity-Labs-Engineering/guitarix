@@ -98,8 +98,10 @@ public:
   }
 };
 } // namespace
-std::unique_ptr<ltvir::Convolutions> ltvir_backend(const ltvir::Bank &b,
+std::unique_ptr<ltvir::SampleSource> ltvir_backend(const ltvir::Bank &b,
                                                    unsigned q, bool grouped) {
+  if (q == 32)
+    return ltvir::direct(b, q);
   if (q < Convproc::MINPART || q > Convproc::MAXQUANT || (q & (q - 1)))
     throw std::invalid_argument("Unsupported zita block size");
   if (grouped)

@@ -6,9 +6,8 @@ namespace gx_engine {
 class ParamMap;
 class EngineControl;
 PluginDef *ltvir_plugin(bool stereo, ParamMap &params, EngineControl &engine);
-/// Prepare one stock convolver per route and phase, or grouped zita outputs,
-/// off-thread.
-std::unique_ptr<ltvir::Convolutions>
+/// Prepare active FIRs at 32 frames or the selected zita backend otherwise.
+std::unique_ptr<ltvir::SampleSource>
 ltvir_backend(const ltvir::Bank &, unsigned quantum, bool grouped);
 /// Offline WAV rendering using the same convolutions and sample clock as the
 /// rack.
