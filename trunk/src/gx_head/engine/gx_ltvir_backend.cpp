@@ -104,6 +104,10 @@ std::unique_ptr<ltvir::SampleSource> ltvir_backend(const ltvir::Bank &b,
     return ltvir::direct(b, q);
   if (q < Convproc::MINPART || q > Convproc::MAXQUANT || (q & (q - 1)))
     throw std::invalid_argument("Unsupported zita block size");
+  // Dense research grids can contain thousands of phase bins. Keep
+  // evaluation bounded to the active pair even at larger host quanta.
+  if (!b.mixing && b.snapshots > 256)
+    return ltvir::direct(b, q);
   if (grouped)
     return std::make_unique<Grouped>(b, q);
   return std::make_unique<Parallel>(b, q);
