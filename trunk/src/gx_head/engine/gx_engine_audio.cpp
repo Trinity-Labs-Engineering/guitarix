@@ -618,6 +618,12 @@ void __rt_func StereoModuleChain::process(int count, float *input1, float *input
     }
 #else
     for (stereochain_data *p = get_rt_chain(); p->func; ++p) {
+#ifdef HAVE_LTVIR_PLAYER
+        // The JACK insert normally passes the same mono buffer twice.
+        // Independent stereo probes enter after gxfeed's mono duplication.
+        if (input1 != input2 && p->plugin && !strcmp(p->plugin->id, "gxfeed"))
+            continue;
+#endif
 	if (p->owner && !p->owner->get_rt_on_off()) {
 	    continue;
 	}

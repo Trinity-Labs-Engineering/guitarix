@@ -1226,7 +1226,7 @@ int __rt_func GxJack::gx_jack_process(jack_nframes_t nframes, void *arg) {
     }
 #ifdef HAVE_LTVIR_PLAYER
     vir_capture::Slot::Access capture(vir_capture::rack);
-    if (capture.take)
+    if (capture.take && !capture.take->pair)
         input = capture.take->send(jack_last_frame_time(self.client), nframes, input);
 #endif
     self.engine.mono_chain.process(nframes, input, obuf);
@@ -1279,8 +1279,15 @@ int __rt_func GxJack::gx_jack_insert_process(jack_nframes_t nframes, void *arg) 
 	} else {
 	    ibuf = self.insert_buffer;
 	}
+    float *right_input = ibuf;
+#ifdef HAVE_LTVIR_PLAYER
+    vir_capture::Slot::Access capture(vir_capture::rack);
+    if (capture.take && capture.take->pair)
+        ibuf = capture.take->send(jack_last_frame_time(self.single_client ? self.client : self.client_insert),
+            nframes, ibuf, &right_input);
+#endif
 	self.engine.stereo_chain.process(
-	    nframes, ibuf, ibuf,
+	    nframes, ibuf, right_input,
 	    get_float_buf(self.ports.output1.port, nframes),
 	    get_float_buf(self.ports.output2.port, nframes));
     if (self.buffered_return.load(std::memory_order_relaxed)) {
@@ -1306,7 +1313,6 @@ int __rt_func GxJack::gx_jack_insert_process(jack_nframes_t nframes, void *arg) 
         self.send_valid = false;
     }
 #ifdef HAVE_LTVIR_PLAYER
-    vir_capture::Slot::Access capture(vir_capture::rack);
     if (capture.take)
         capture.take->receive(jack_last_frame_time(self.single_client ? self.client : self.client_insert),
             nframes, get_float_buf(self.ports.output1.port, nframes), get_float_buf(self.ports.output2.port, nframes));

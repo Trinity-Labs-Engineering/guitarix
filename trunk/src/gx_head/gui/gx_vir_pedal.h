@@ -11,7 +11,7 @@ namespace vir_capture {
 struct Pedal {
   Slot slot;
   jack_client_t *client = nullptr;
-  jack_port_t *out = nullptr, *in = nullptr;
+  jack_port_t *out = nullptr, *in = nullptr, *out_r = nullptr, *in_r = nullptr;
   std::atomic<bool> gone{false};
   std::atomic<unsigned> xruns{0}, changes{0};
   static int process(jack_nframes_t n, void *arg) noexcept {
@@ -19,19 +19,28 @@ struct Pedal {
     auto dest = static_cast<float *>(jack_port_get_buffer(p.out, n));
     auto src = static_cast<float *>(jack_port_get_buffer(p.in, n));
     std::fill_n(dest, n, 0.f);
+    float *dest_r = nullptr, *src_r = nullptr;
+    if (p.out_r) {
+      dest_r = static_cast<float *>(jack_port_get_buffer(p.out_r, n));
+      src_r = static_cast<float *>(jack_port_get_buffer(p.in_r, n));
+      std::fill_n(dest_r, n, 0.f);
+    }
     Slot::Access access(p.slot);
     if (auto t = access.take) {
       if (t->broken.load())
         return 0;
       auto stamp = jack_last_frame_time(p.client);
-      auto ptr = t->send(stamp, n, dest);
+      auto right = dest_r;
+      auto ptr = t->send(stamp, n, dest, &right);
+      if (right != dest_r && dest_r)
+        std::copy_n(right, n, dest_r);
       if (ptr != dest)
         std::copy_n(ptr, n, dest);
-      t->receive(stamp, n, src, nullptr);
+      t->receive(stamp, n, src, src_r, false);
     }
     return 0;
   }
-  void open() {
+  void open(bool pair) {
     client = jack_client_open("ltvir-pedal", JackNoStartServer, nullptr);
     if (!client)
       throw std::runtime_error("Cannot start JACK pedal ports.");
@@ -42,6 +51,14 @@ struct Pedal {
                              JackPortIsOutput, 0);
     in = jack_port_register(client, "return", JACK_DEFAULT_AUDIO_TYPE,
                             JackPortIsInput, 0);
+    if (pair) {
+      out_r = jack_port_register(client, "send_R", JACK_DEFAULT_AUDIO_TYPE,
+                                 JackPortIsOutput, 0);
+      in_r = jack_port_register(client, "return_R", JACK_DEFAULT_AUDIO_TYPE,
+                                JackPortIsInput, 0);
+      if (!out_r || !in_r)
+        throw std::runtime_error("Cannot create right pedal ports.");
+    }
     if (!out || !in || jack_get_sample_rate(client) != 48000 ||
         jack_set_process_callback(client, process, this) ||
         jack_set_xrun_callback(
@@ -57,7 +74,8 @@ struct Pedal {
               auto &p = *static_cast<Pedal *>(ctx);
               for (auto id : {a, b}) {
                 auto port = jack_port_by_id(p.client, id);
-                if (port == p.out || port == p.in) {
+                if (port && (port == p.out || port == p.in || port == p.out_r ||
+                             port == p.in_r)) {
                   p.changes.fetch_add(1);
                   Slot::Access access(p.slot);
                   if (access.take)

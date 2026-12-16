@@ -23,28 +23,29 @@ static std::string fixed(double value, int digits = 1) {
   out << std::fixed << std::setprecision(digits) << value;
   return out.str();
 }
-static std::vector<float> load(const fs::path &file) {
+static std::vector<float> load(const fs::path &file, int channels) {
   SF_INFO info{};
   std::unique_ptr<SNDFILE, decltype(&sf_close)> wav(
       sf_open(file.c_str(), SFM_READ, &info), sf_close);
-  if (!wav || info.channels != 1 || info.frames <= 0 ||
+  if (!wav || info.channels != channels || info.frames <= 0 ||
       info.frames > 48000 * 900 || info.samplerate != 48000)
-    throw std::runtime_error("Expected a mono 48 kHz WAV.");
-  std::vector<float> x(info.frames);
+    throw std::runtime_error("Unexpected 48 kHz WAV layout.");
+  std::vector<float> x(info.frames * channels);
   if (sf_readf_float(wav.get(), x.data(), info.frames) != info.frames)
     throw std::runtime_error("Short WAV read.");
   return x;
 }
-static void store(const fs::path &file, const std::vector<float> &x) {
+static void store(const fs::path &file, const std::vector<float> &x,
+                  int channels) {
   SF_INFO info{};
-  info.channels = 1;
+  info.channels = channels;
   info.samplerate = 48000;
   info.format = SF_FORMAT_WAV | SF_FORMAT_FLOAT;
   auto wav = sf_open(file.c_str(), SFM_WRITE, &info);
   if (!wav)
     throw std::runtime_error("Could not create return WAV.");
-  auto n = sf_writef_float(wav, x.data(), x.size());
-  if (sf_close(wav) || n != sf_count_t(x.size()))
+  auto n = sf_writef_float(wav, x.data(), x.size() / channels);
+  if (sf_close(wav) || n != sf_count_t(x.size() / channels))
     throw std::runtime_error("Incomplete return WAV. Check free space.");
 }
 
@@ -72,7 +73,8 @@ class Studio : public Gtk::Dialog {
   float peak = 0;
   unsigned long long xruns = 0;
   Clock::time_point last;
-  bool bypass = false, calibrated = false, failed = false, finished = false;
+  bool pair = false, bypass = false, calibrated = false, failed = false,
+       finished = false;
   int amp = 0;
   float gain = 0;
 
@@ -171,6 +173,10 @@ class Studio : public Gtk::Dialog {
     if (!pedal)
       return;
     auto output = pedal->peer(pedal->out), input = pedal->peer(pedal->in);
+    if (pair) {
+      output += " | " + pedal->peer(pedal->out_r);
+      input += " | " + pedal->peer(pedal->in_r);
+    }
     if (config.contains("send") &&
         (config["send"] != output || config["return"] != input ||
          links != pedal->changes.load()))
@@ -203,6 +209,7 @@ class Studio : public Gtk::Dialog {
     location.set_text(pattern);
     location.set_tooltip_text(pattern);
     config = {{"external", bool(pedal)},
+              {"channels", pair ? 2 : 1},
               {"profile", profile.get_active_row_number()},
               {"trim_db", -6 * level.get_active_row_number()},
               {"preset", machine.get_current_name().raw()},
@@ -221,7 +228,9 @@ class Studio : public Gtk::Dialog {
     routes();
     const uint64_t reserve[] = {64, 160, 320, 768};
     if (fs::space(folder).available <
-        reserve[profile.get_active_row_number()] * 1024 * 1024)
+        (uint64_t(384) +
+         reserve[profile.get_active_row_number()] * (pair ? 4 : 1)) *
+            1024 * 1024)
       throw std::runtime_error("Insufficient recording space. Free storage or "
                                "choose a smaller profile.");
     write_config();
@@ -235,9 +244,10 @@ class Studio : public Gtk::Dialog {
           "Audio clock or buffer changed. Restart capture.");
     stage = label;
     take = std::make_unique<Take>();
-    take->dry = load(folder / (stage + "-send.wav"));
+    take->pair = pair;
+    take->dry = load(folder / (stage + "-send.wav"), take->channels());
     take->wet.resize(take->dry.size());
-    take->scratch.resize(16384);
+    take->scratch.resize(16384 * take->channels());
     previous = 0;
     peak = 0;
     last = Clock::now();
@@ -269,7 +279,8 @@ class Studio : public Gtk::Dialog {
     unsigned p = take->received.load();
     if (p != previous)
       last = Clock::now();
-    for (unsigned i = previous; i < p; i++)
+    for (unsigned i = previous * take->channels(); i < p * take->channels();
+         i++)
       peak = std::max(peak, std::abs(take->wet[i]));
     metrics.set_text(
         "Return peak   " +
@@ -287,8 +298,8 @@ class Studio : public Gtk::Dialog {
     if (pedal)
       routes();
     scope.queue_draw();
-    bar.set_fraction(double(p) / take->wet.size());
-    bar.set_text(fixed(p / 48000.) + " / " + fixed(take->wet.size() / 48000.) +
+    bar.set_fraction(double(p) / take->frames());
+    bar.set_text(fixed(p / 48000.) + " / " + fixed(take->frames() / 48000.) +
                  " s");
     if (stage == "take") {
       const auto &s = config["sections"];
@@ -305,20 +316,23 @@ class Studio : public Gtk::Dialog {
         const auto &onsets = config["onsets"];
         auto count =
             std::upper_bound(onsets.begin(), onsets.end(), p) - onsets.begin();
-        label = std::string(p >= s["Full clicks"] ? "02   Full clicks"
-                                                  : "02   Quiet clicks") +
-                "   ·   " + std::to_string(count) + " / " +
-                std::to_string(onsets.size()) + " responses";
+        const bool right = pair && p >= s["Right quiet"];
+        const bool full = right ? p >= s["Right full"] : p >= s["Full clicks"];
+        label =
+            std::string(pair ? (right ? "02   Right" : "02   Left") : "02") +
+            (full ? "   Full clicks" : "   Quiet clicks") + "   ·   " +
+            std::to_string(count) + " / " + std::to_string(onsets.size()) +
+            " responses";
       }
       step.set_text(label);
     }
-    if (p != take->wet.size())
+    if (p != take->frames())
       return;
     detach();
     auto lost = (pedal ? pedal->xruns.load() : jack.get_xrun_count()) - xruns;
     config[stage + "_xruns"] = lost;
     write_config();
-    store(folder / (stage + "-return.wav"), take->wet);
+    store(folder / (stage + "-return.wav"), take->wet, take->channels());
     if (lost)
       throw std::runtime_error(
           "Audio xrun during recording. Increase the JACK buffer and retry.");
@@ -370,8 +384,9 @@ class Studio : public Gtk::Dialog {
     }
     take = std::make_unique<Take>();
     take->review = true;
-    take->wet = load(folder / "original.wav");
-    take->model = load(folder / "model.wav");
+    take->pair = pair;
+    take->wet = load(folder / "original.wav", take->channels());
+    take->model = load(folder / "model.wav", take->channels());
     if (take->wet.size() != take->model.size())
       throw std::runtime_error("Mismatched listening clips.");
     float peak = 1.f;
@@ -380,7 +395,9 @@ class Studio : public Gtk::Dialog {
         peak = std::max(peak, std::abs(x));
     for (auto v : {&take->wet, &take->model})
       for (size_t i = 0; i < v->size(); ++i)
-        (*v)[i] *= .5f * std::min<size_t>({240, i, v->size() - 1 - i}) /
+        (*v)[i] *= .5f *
+                   std::min<size_t>({240, i / take->channels(),
+                                     (v->size() - 1 - i) / take->channels()}) /
                    (240.f * peak);
     rack.current.store(take.get());
     listen.set_label("Stop A/B");
@@ -403,7 +420,9 @@ class Studio : public Gtk::Dialog {
     fs::rename(folder / "candidate.vir", dest);
     location.set_text(dest.string());
     location.set_tooltip_text(dest.string());
-    step.set_text("Saved  ·  Open this folder with Choose bank in LTVIR Mono");
+    step.set_text(
+        pair ? "Saved  ·  Open this folder in LTVIR Stereo"
+             : "Saved  ·  Open this folder with Choose bank in LTVIR Mono");
     save.set_sensitive(false);
     name.set_sensitive(false);
   }
@@ -426,7 +445,7 @@ class Studio : public Gtk::Dialog {
         float peak = 0;
         if (a < b) {
           const auto &v = lane ? take->wet : take->dry;
-          for (unsigned i = a; i < b; i++)
+          for (unsigned i = a * take->channels(); i < b * take->channels(); i++)
             peak = std::max(peak, std::abs(v[i]));
         }
         double size = std::max(.5, std::min(1., double(peak) * 6) * h * .21);
@@ -439,22 +458,48 @@ class Studio : public Gtk::Dialog {
   }
   void select_route() {
     pedal.reset();
-    if (source.get_active_row_number() == 1) {
+    pair = source.get_active_row_number() >= 2;
+    const int old = profile.get_active_row_number();
+    profile.remove_all();
+    profile.append(pair ? "Quick · 256 × 640" : "Quick · 256 × 512");
+    profile.append("Detail · 1024 × 1536");
+    profile.append("Dense · 4096 × 1024");
+    if (!pair)
+      profile.append("Long · 4096 × 4096");
+    profile.set_active(old < 0 || (pair && old == 3) ? 0 : old);
+    details.set_text(
+        pair ? "48 kHz   ·   Stereo   ·   Probe left then right   ·   One "
+               "shared LFO"
+             : "48 kHz   ·   Mono   ·   One free-running LFO   ·   0.15–12 Hz");
+    if (source.get_active_row_number() % 2 == 1) {
       pedal = std::make_unique<Pedal>();
-      pedal->open();
+      pedal->open(pair);
       const std::string client = jack_get_client_name(pedal->client);
-      guide.set_text(
-          "Patch " + client +
-          ":send to one free codec output and one free codec input to " +
-          client +
-          ":return. Connect those jacks directly first. Disable monitoring and "
-          "use low hardware levels.");
+      if (pair)
+        guide.set_text("Patch " + client +
+                       " send and return to the left codec pair, send_R and "
+                       "return_R to the right. Connect both cables directly. "
+                       "Disable monitoring and start with low levels.");
+      else
+        guide.set_text(
+            "Patch " + client +
+            ":send to one free codec output and one free codec input to " +
+            client +
+            ":return. Connect those jacks directly first. Disable monitoring "
+            "and "
+            "use low hardware levels.");
       start.set_label("Calibrate cable");
     } else {
-      guide.set_text(
-          "Measure the mono rack with the built-in amp bypassed. Keep settings "
-          "fixed. The main outputs are muted during the probes. Disconnect any "
-          "external insert or send first.");
+      if (pair)
+        guide.set_text("Measure the stereo section alone. Left and right "
+                       "clicks measure all four paths. Disconnect external "
+                       "inserts and keep controls fixed.");
+      else
+        guide.set_text("Measure the mono rack with the built-in amp bypassed. "
+                       "Keep settings "
+                       "fixed. The main outputs are muted during the probes. "
+                       "Disconnect any "
+                       "external insert or send first.");
       start.set_label("Start capture");
     }
   }
@@ -470,12 +515,12 @@ public:
     set_default_size(610, -1);
     source.append("Guitarix rack");
     source.append("Physical pedal");
-    source.set_active(0);
-    for (auto s : {"Quick · 256 × 512", "Detail · 1024 × 1536",
-                   "Dense · 4096 × 1024", "Long · 4096 × 4096"})
-      profile.append(s);
-    profile.set_active(0);
-    profile.set_tooltip_text("Maximum phase count × impulse length in samples");
+    source.append("Stereo rack");
+    source.append("Stereo pedal");
+    source.set_active(g_getenv("LTVIR_STEREO_CAPTURE") ? 2 : 0);
+    profile.set_tooltip_text(
+        "Measured phase count and impulse length in samples. A fitted delay "
+        "can use more playback phases.");
     for (auto s : {"0 dB", "−6 dB", "−12 dB", "−18 dB"})
       level.append(s);
     level.set_active(1);
@@ -494,14 +539,21 @@ public:
     details.set_text(
         "48 kHz   ·   Mono   ·   One free-running LFO   ·   0.15–12 Hz");
     auto describe = [this]() {
+      if (profile.get_active_row_number() < 0)
+        return;
+      const char *stereo_times[] = {"about 1 min", "about 3 min", "about 8 min",
+                                    "over 15 min · choose Detail or Dense"};
       const char *durations[] = {"about 45 s", "about 2 min", "about 4 min",
                                  "about 13 min"};
       step.set_text(std::string("Recording takes ") +
-                    durations[profile.get_active_row_number()] +
+                    (source.get_active_row_number() >= 2
+                         ? stereo_times
+                         : durations)[profile.get_active_row_number()] +
                     ". Noise finds the rate. Two click passes measure the "
                     "changing filter.");
     };
     profile.signal_changed().connect(describe);
+
     describe();
     bar.set_show_text(true);
     bar.set_text("Ready");
