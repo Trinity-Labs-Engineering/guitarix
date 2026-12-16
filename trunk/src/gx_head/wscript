@@ -29,7 +29,7 @@ def options(opt):
 
 def configure(conf):
     if Options.options.ltvir:
-        conf.check_cfg(package=['ltvir >= 0.3.0'], args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
+        conf.check_cfg(package=['ltvir >= 0.4.0'], args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
         conf.check_cfg(package='ltvir', variables=['includedir', 'libdir'], uselib_store='LTVIR')
         conf.define('HAVE_LTVIR_PLAYER', 1)
         conf.env.LTVIR_PLAYER = True
@@ -227,7 +227,7 @@ def build(bld):
         uselib += ["plugins"]
     if bld.env.LTVIR_PLAYER:
         rack_sources = ['engine/gx_ltvir.cpp', 'engine/gx_ltvir_backend.cpp']
-        sources += rack_sources
+        sources += rack_sources + ['gui/gx_vir_capture.cpp']
         uselib += ['LTVIR']
         # Waf's C++ scanner skips external include directories. These classes
         # are also constructed by value in the offline renderer.

@@ -23,6 +23,9 @@
  */
 
 #include <guitarix.h>
+#ifdef HAVE_LTVIR_PLAYER
+#include "gx_vir_take.h"
+#endif
 #include <gtkmm/accelmap.h>
 #include "jsonrpc.h"
 #include <boost/algorithm/string/replace.hpp>
@@ -2830,6 +2833,16 @@ MainWindow::MainWindow(gx_engine::GxMachineBase& machine_, gx_system::CmdlineOpt
     UIManager::set_widget_action(bld.rack_order_h_button, actions.rackh);
     UIManager::set_widget_action(bld.config_mode_button, actions.rack_config);
     UIManager::set_widget_action(bld.liveplay_button, actions.live_play);
+#ifdef HAVE_LTVIR_PLAYER
+    if (jack) {
+        auto bar = dynamic_cast<Gtk::Box*>(bld.liveplay_button->get_parent());
+        auto capture = Gtk::manage(new Gtk::Button(_("Capture LTVIR")));
+        capture->set_tooltip_text(_("Measure a mono rack or a physical modulation pedal"));
+        bar->pack_end(*capture, Gtk::PACK_SHRINK);
+        capture->signal_clicked().connect([this]() { vir_capture::show(*bld.window, machine); });
+        capture->show();
+    }
+#endif
     UIManager::set_widget_action(bld.tuner_button, actions.tuner);
     UIManager::set_widget_action(bld.effects_button, actions.show_plugin_bar);
     UIManager::set_widget_action(bld.presets_button, actions.presets);
