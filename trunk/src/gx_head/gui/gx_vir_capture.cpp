@@ -157,12 +157,19 @@ class Studio : public Gtk::Dialog {
           bar.set_text("Waiting for pedal");
           start.set_label("Record pedal");
           start.set_sensitive(true);
+        } else if (action == "levels") {
+          arm(config.at("levels_ready").get<bool>() ? "pilot" : "levels");
         } else if (action == "schedule") {
           details.set_text(fixed(config["clock"]["hz"], 5) + " Hz   ·   " +
                            std::to_string(config["N"].get<int>()) +
                            " phases   ·   " +
                            std::to_string(config["L"].get<int>()) +
                            " taps   ·   Two levels");
+          if (config["clock"].contains("detected"))
+            details.set_text("Two rotors   ·   " +
+                             fixed(config["clock"]["detected"][0], 4) +
+                             " and " + fixed(config["clock"]["detected"][1], 4) +
+                             " Hz   ·   Two click levels");
           arm("take");
         } else
           ready();
@@ -193,7 +200,7 @@ class Studio : public Gtk::Dialog {
     settings.set_sensitive(false);
     if (calibrated) {
       routes();
-      arm("pilot");
+      arm(config.value("auto_levels", false) ? "levels" : "pilot");
       return;
     }
     const char *dir = g_getenv("LTVIR_SESSION_DIR");
@@ -210,6 +217,7 @@ class Studio : public Gtk::Dialog {
     location.set_tooltip_text(pattern);
     config = {{"external", bool(pedal)},
               {"channels", pair ? 2 : 1},
+              {"auto_levels", bool(pedal) && !pair},
               {"profile", profile.get_active_row_number()},
               {"trim_db", -6 * level.get_active_row_number()},
               {"preset", machine.get_current_name().raw()},
@@ -226,7 +234,7 @@ class Studio : public Gtk::Dialog {
       machine.set_parameter_value("amp2.stage2.gain1", 0.f);
     }
     routes();
-    const uint64_t reserve[] = {64, 160, 320, 768};
+    const uint64_t reserve[] = {64, 160, 320, 768, 512};
     if (fs::space(folder).available <
         (uint64_t(384) +
          reserve[profile.get_active_row_number()] * (pair ? 4 : 1)) *
@@ -258,7 +266,9 @@ class Studio : public Gtk::Dialog {
     else
       rack.current.store(take.get());
     step.set_text(
-        stage == "pilot"  ? "01   Find the LFO period from repeating noise"
+        stage == "levels" ? "Check bass response and headroom at " +
+                                fixed(config.at("level_db"), 0) + " dB"
+        : stage == "pilot"  ? "01   Find the LFO period from repeating noise"
         : stage == "loop" ? "Measure the cable round trip with two noise bursts"
                           : "02   Leave space for the last response to decay");
   }
@@ -346,7 +356,9 @@ class Studio : public Gtk::Dialog {
       step.set_text("06   Building output-phase snapshots");
       worker("fit");
     } else
-      worker(stage == "loop" ? "calibrate" : "schedule");
+      worker(stage == "loop" ? "calibrate"
+             : stage == "levels" ? "levels"
+                                 : "schedule");
   }
   void ready() {
     finished = true;
@@ -366,6 +378,13 @@ class Studio : public Gtk::Dialog {
             : "The map shows one cycle from left to right. Delay increases "
               "downwards. Bright cells are stronger taps. Listen at low volume "
               "using separate monitor outputs.");
+    if (scores.contains("rotary")) {
+      const auto &rates = scores.at("rotary").at("rates_hz");
+      details.set_text("Bass " + fixed(rates.at(0), 5) + " Hz   ·   Treble " +
+                       fixed(rates.at(1), 5) + " Hz");
+      guide.set_text("The map follows one bass rotation with the treble "
+                     "rotor moving independently. Rate scales both speeds.");
+    }
     image.set((folder / "phase.ppm").string());
     image.show();
     scope.hide();
@@ -464,14 +483,19 @@ class Studio : public Gtk::Dialog {
     profile.append(pair ? "Quick · 256 × 640" : "Quick · 256 × 512");
     profile.append("Detail · 1024 × 1536");
     profile.append("Dense · 4096 × 1024");
-    if (!pair)
+    if (!pair) {
       profile.append("Long · 4096 × 4096");
-    profile.set_active(old < 0 || (pair && old == 3) ? 0 : old);
+      profile.append("Denser · 4096 × 2048");
+    }
+    profile.set_active(old < 0 || (pair && old >= 3) ? 0 : old);
     details.set_text(
         pair ? "48 kHz   ·   Stereo   ·   Probe left then right   ·   One "
                "shared LFO"
              : "48 kHz   ·   Mono   ·   One free-running LFO   ·   0.15–12 Hz");
     if (source.get_active_row_number() % 2 == 1) {
+      if (!pair)
+        details.set_text("48 kHz   ·   Mono   ·   Use Detail for two rotors. "
+                         "Send trim limits automatic level checks.");
       pedal = std::make_unique<Pedal>();
       pedal->open(pair);
       const std::string client = jack_get_client_name(pedal->client);
@@ -525,7 +549,7 @@ public:
       level.append(s);
     level.set_active(1);
     level.set_tooltip_text(
-        "Digital send trim. The full click peaks at −12 dBFS before trim.");
+        "Maximum send trim for mono pedals. Full click peaks at −12 dBFS before trim.");
     settings.pack_start(source);
     settings.pack_start(profile);
     settings.pack_start(level);
@@ -544,7 +568,7 @@ public:
       const char *stereo_times[] = {"about 1 min", "about 3 min", "about 8 min",
                                     "over 15 min · choose Detail or Dense"};
       const char *durations[] = {"about 45 s", "about 2 min", "about 4 min",
-                                 "about 13 min"};
+                                 "about 13 min", "about 7 min"};
       step.set_text(std::string("Recording takes ") +
                     (source.get_active_row_number() >= 2
                          ? stereo_times
