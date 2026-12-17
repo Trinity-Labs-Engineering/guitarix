@@ -24,7 +24,15 @@ def options(opt):
         '--jack-session', action='store_const', default=False, const=True,
         help=('Try to build with jack session support  [Default: no]'))
 
+    guitarix_prog.add_option('--ltvir', action='store_true', default=False,
+                            help='Build the mono periodic IR-bank player (requires ltvir.pc)')
+
 def configure(conf):
+    if Options.options.ltvir:
+        conf.check_cfg(package=['ltvir >= 0.6.0'], args='--cflags --libs', uselib_store='LTVIR', mandatory=True)
+        conf.check_cfg(package='ltvir', variables=['includedir', 'libdir'], uselib_store='LTVIR')
+        conf.define('HAVE_LTVIR_PLAYER', 1)
+        conf.env.LTVIR_PLAYER = True
     if not Options.options.no_avahi:
         conf.check_cfg(package='avahi-gobject', args='--cflags --libs', uselib_store='AVAHI_GOBJECT', mandatory=1)
         conf.check_cfg(package='avahi-glib', args='--cflags --libs', uselib_store='AVAHI_GLIB', mandatory=1)
@@ -217,6 +225,20 @@ def build(bld):
         uselib.append('BLUEZ')
     if bld.env.HAVE_PLUGINLIB:
         uselib += ["plugins"]
+    if bld.env.LTVIR_PLAYER:
+        rack_sources = ['engine/gx_ltvir.cpp']
+        sources += rack_sources
+        uselib += ['LTVIR']
+        # Waf's C++ scanner skips external include directories. These classes
+        # are also constructed by value in the offline renderer.
+        headers = [bld.root.find_resource(os.path.join(bld.env.LTVIR_includedir, 'ltvir', h))
+                   for h in ('player.hpp', 'render.hpp')]
+        archive = bld.root.find_resource(os.path.join(bld.env.LTVIR_libdir, 'libltvir.a'))
+        if not all(headers) or archive is None:
+            bld.fatal('Install the LTVIR headers and archive before building the rack')
+        for src in rack_sources + ['engine/gx_engine.cpp', 'gui/gx_main.cpp']:
+            bld.add_manual_dependency(src, headers)
+        bld.add_manual_dependency(bld.path.get_bld().make_node(bld.env.BIN_NAME), archive)
     uselib += ['gxwmm']
     uselib += ['libnam']
     uselib += ['librtneural']

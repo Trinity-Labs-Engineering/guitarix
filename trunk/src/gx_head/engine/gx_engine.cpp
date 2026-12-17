@@ -25,6 +25,9 @@
  */
 
 #include "engine.h"
+#ifdef HAVE_LTVIR_PLAYER
+#include "gx_ltvir.h"
+#endif
 #include "valve.h"
 
 #include "gx_faust_plugins.h"
@@ -428,6 +431,9 @@ bool GxEngine::preset_muted_scene_smoothers(
 void GxEngine::load_static_plugins() {
     PluginList& pl = pluginlist; // just a shortcut
 
+#ifdef HAVE_LTVIR_PLAYER
+    pl.add(ltvir_plugin(get_param(), *this), PLUGIN_POS_RACK, PGN_GUI);
+#endif
     // * mono amp input position *
 
     pl.add(dcblocker::plugin(),                   PLUGIN_POS_START, PGN_MODE_NORMAL|PGN_MODE_BYPASS|PGN_MODE_MUTE);
