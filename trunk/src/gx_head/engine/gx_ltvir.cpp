@@ -15,6 +15,7 @@ struct Prepared {
   ltvir::Player player;
   float previous_rate = 1, previous_mix = 1;
   bool first = true;
+  float held_position = -1;
   Prepared(const ltvir::Bank &b, unsigned frames, bool grouped)
       : q(frames), player(b, q, ltvir_backend(b, q, grouped)) {}
 };
@@ -32,7 +33,8 @@ class Rack final : public PluginDef, public sigc::trackable {
   bool freeze_control = false, tap_control = false;
   std::atomic<float> rate{1}, mix{1};
   std::atomic<bool> frozen{false};
-  std::atomic<float> seek{-1}, captured_hz{0};
+  std::atomic<float> position{0}, captured_hz{0};
+  std::atomic<bool> reset_requested{false};
   std::chrono::steady_clock::time_point last_tap{};
   unsigned fs = 0, q = 0;
   bool active = false;
@@ -91,10 +93,16 @@ class Rack final : public PluginDef, public sigc::trackable {
 
     bool ok = false;
     if (state && count == int(state->q)) {
-      const float position = seek.exchange(-1);
-      if (position >= 0)
-        state->player.seek_phase(position);
+      // Apply a recalled position to each new bank, even if the control
+      // hasn't changed. Moving playback must ignore position automation.
       const bool hold = frozen.load();
+      const float target = hold ? position.load() : -1;
+      const bool reset = reset_requested.exchange(false);
+      if (hold && (reset || state->held_position != target))
+        state->player.seek_phase(target);
+      else if (reset)
+        state->player.seek_phase(0);
+      state->held_position = target;
       const float speed = hold ? 0 : rate.load();
       const float wet = mix.load();
       const float *inputs[] = {in[0], channels == 2 ? in[1] : nullptr};
@@ -146,7 +154,7 @@ class Rack final : public PluginDef, public sigc::trackable {
     reg.registerBoolVar(key("reset").c_str(), "Reset phase", "Bs",
                         "Reset on rising edge", &reset_control, false);
     reg.registerBoolVar(key("freeze").c_str(), "Freeze", "B",
-                        "Hold the current phase", &freeze_control, false);
+                        "Hold the selected phase", &freeze_control, false);
     reg.registerBoolVar(
         key("tap").c_str(), "Tap", "Bs",
         "Tap successive beats to set the modulation rate (up to 4x)",
@@ -154,8 +162,8 @@ class Rack final : public PluginDef, public sigc::trackable {
     reg.registerFloatVar(key("beats").c_str(), "Beats per cycle", "S",
                          "Number of tapped beats per complete sweep",
                          &beats_per_cycle, 4, 1, 16, 1, nullptr);
-    reg.registerFloatVar(key("phase_position").c_str(), "Position", "Ss",
-                         "Seek to this position in the cycle (0 to 1)",
+    reg.registerFloatVar(key("phase_position").c_str(), "Position", "S",
+                         "Position in the frozen cycle (0 to 1)",
                          &position_control, 0, 0, 1, 0.001, nullptr);
     reg.registerFloatVar(key("hz").c_str(), "Speed in Hz", "SO",
                          "Current modulation cycles per second", &hz_display, 0,
@@ -169,7 +177,7 @@ class Rack final : public PluginDef, public sigc::trackable {
     params[key("freeze")].signal_changed_bool().connect(
         [this](bool v) { frozen.store(v); });
     params[key("phase_position")].signal_changed_float().connect(
-        [this](float v) { seek.store(v); });
+        [this](float v) { position.store(v); });
     params[key("tap")].signal_changed_bool().connect(
         sigc::mem_fun(*this, &Rack::tap));
     Glib::signal_timeout().connect(sigc::mem_fun(*this, &Rack::refresh_display),
@@ -183,7 +191,7 @@ class Rack final : public PluginDef, public sigc::trackable {
     params[key("reset")].signal_changed_bool().connect([this](bool v) {
       if (v) {
         params[key("phase_position")].getFloat().set(0);
-        seek.store(0);
+        reset_requested.store(true);
       }
     });
     return 0;
