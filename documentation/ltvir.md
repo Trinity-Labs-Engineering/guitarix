@@ -32,7 +32,10 @@ Poll `ltvir.loaded` and `ltvir.load_error` after activation, allowing at least
 100 ms for the display refresh. Read `ltvir.sample_rate`, `ltvir.channels`,
 `ltvir.snapshots`, `ltvir.taps` and `ltvir.captured_hz` for model properties.
 Invalid banks pass dry audio and log the player error. Rate is a multiplier
-from 0 to 4 and mix is a wet fraction from 0 to 1. Freeze holds phase.
+from 0 to 4 and mix is a wet fraction from 0 to 1. Freeze holds the selected
+`ltvir.phase_position` (0 to 1 cycle), including on bank or scene recall.
+Position changes only affect playback while frozen. Unfreezing resumes
+at the stored rate.
 The JSON-RPC tap input uses beats per cycle. Reset and tap are rising edges.
 
 To check block independence with a mono 48 kHz input and bank, set BANK and
